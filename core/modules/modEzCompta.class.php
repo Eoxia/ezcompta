@@ -104,7 +104,7 @@ class ModEzCompta extends DolibarrModules
             'models' => 1,
             'css' => array(),
             'js' => array(),
-            'hooks' => array('all'),
+            'hooks' => array(), // No hook implemented (no class/actions_ezcompta.class.php)
             'dir' => array(),
             'workflow' => array(),
         );
