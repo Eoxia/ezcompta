@@ -161,7 +161,11 @@ print '<div id="ezcompta-main-wrapper">';
 		print '</ul>';
 	print '</div>';
 	print '<div class="ezcompta-content-wrapper">';
-		print '<h1>'.$startwith.'. '.$currentGroup['label'].'</h1>';
+		// The page is shown without the Dolibarr menus (NOREQUIREMENU): this link is the only way back to them
+		print '<div class="ezcompta-content-header">';
+			print '<h1>'.$startwith.'. '.$currentGroup['label'].'</h1>';
+			print '<a class="ezcompta-backlink" href="'.dol_buildpath('/ezcompta/ezcompta_index.php', 1).'?mainmenu=accountancy&leftmenu=ezcompta"><span class="fas fa-arrow-left paddingright"></span>'.$langs->trans('EzComptaBackToHome').'</a>';
+		print '</div>';
 		if (empty($firstLevel)) {
 			print '<div class="warning">'.$langs->trans('EzComptaNoFirstLevelAccount', $accountancySystem->pcg_version).'</div>';
 		}
