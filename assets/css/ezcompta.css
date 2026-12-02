@@ -18,6 +18,8 @@
 #ezcompta-main-wrapper .ezcompta-side-wrapper ul li a span.badge {background: #dbdbdb;color: #a0a0a0;}
 
 #ezcompta-main-wrapper .ezcompta-content-wrapper {flex: 1;background: #fff;padding: 24px 36px;height: 100vh; overflow-y: scroll;padding-right: 200px;padding-bottom: 64px;}
+#ezcompta-main-wrapper .ezcompta-content-wrapper .ezcompta-content-header {display: flex;justify-content: space-between;align-items: center;gap: 24px;margin-right: -164px;}
+#ezcompta-main-wrapper .ezcompta-content-wrapper .ezcompta-backlink {white-space: nowrap;font-weight: 500;color: #681bb5;}
 #ezcompta-main-wrapper .ezcompta-content-wrapper .ezcompta-listaccount {margin: 0;padding: 0;list-style: none;margin-top: 36px;}
 #ezcompta-main-wrapper .ezcompta-content-wrapper .ezcompta-listaccount li {background: #fff;border-radius: 8px;margin-bottom: 24px;box-shadow:0 0 14px rgba(82, 85, 90, 0.15);}
 #ezcompta-main-wrapper .ezcompta-content-wrapper .ezcompta-listaccount li .account-cardline-header {display: flex;justify-content: space-between;align-items: center;padding: 20px;}

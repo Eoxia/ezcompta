@@ -18,6 +18,7 @@
 
 Module436354Name=EzCompta
 AccountingAccountNotExist=Account does not exist
+EzComptaBackToHome=Back to EzCompta home
 EzComptaTransfertDataToNewBankTable=Transfer downloaded bank records to bank statements
 EzComptaRecordsInserted=%d bank record(s) transferred to %s
 
