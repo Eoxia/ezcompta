@@ -66,7 +66,7 @@ class ModEzCompta extends DolibarrModules
         $this->editor_url = 'https://www.eoxia.com';
 
         // Possible values for version are: 'development', 'experimental', 'dolibarr', 'dolibarr_deprecated' or a version string like 'x.y.z'
-        $this->version = '23.0.0';
+        $this->version = '23.0.1';
         // Key used in llx_const table to save module status enabled/disabled (where EZCOMPTA is value of property name of module in uppercase)
         $this->const_name = 'MAIN_MODULE_'.strtoupper($this->name);
         // Name of image file used for this module.
