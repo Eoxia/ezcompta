@@ -68,6 +68,7 @@ global $conf, $db, $hookmanager, $langs, $user;
 
 require_once DOL_DOCUMENT_ROOT.'/core/lib/bank.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/files.lib.php';
+require_once DOL_DOCUMENT_ROOT.'/core/lib/images.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/date.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/compta/bank/class/account.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.formfile.class.php';
@@ -93,12 +94,24 @@ $can_delete = ($user->hasRight('banque', 'modifier') || $user->hasRight('banque'
 $allow_manual_lines = getDolGlobalInt('EZCOMPTA_BANKSTATEMENT_ALLOW_MANUAL_LINES', 0);
 
 $object = new BankRecord($db);
+$upload_dir = '';
+$permissiontoadd = $can_edit;
+$permtoedit = $can_edit;
+$sortfield = GETPOST('sortfield', 'aZ09comma');
+$sortorder = GETPOST('sortorder', 'aZ09comma');
+if (!$sortorder) {
+	$sortorder = "ASC";
+}
+if (!$sortfield) {
+	$sortfield = "name";
+}
 if ($action != 'create' && $action != 'add') {
 	if ($id > 0 || !empty($ref)) {
 		$res = $object->fetch($id, $ref);
 		if ($res <= 0) {
 			accessforbidden($langs->trans("RecordNotFound"));
 		}
+		$upload_dir = $conf->bank->dir_output.'/'.$object->fk_bank.'/statement/'.$object->id;
 	} else {
 		accessforbidden();
 	}
@@ -109,12 +122,27 @@ if ($action != 'create' && $action != 'add') {
  * Actions
  */
 
+// Standard Dolibarr file upload / delete / link actions
+if (!empty($object->id) && !empty($upload_dir)) {
+	$backtopage = $_SERVER['PHP_SELF'].'?mainmenu=accountancy&id='.$object->id;
+	include DOL_DOCUMENT_ROOT.'/core/actions_linkedfiles.inc.php';
+
+	if (GETPOST('sendit', 'alpha') || ($action == 'confirm_deletefile' && $confirm == 'yes')) {
+		$pdf_files = is_dir($upload_dir) ? glob($upload_dir.'/*.pdf') : array();
+		$new_main_doc = !empty($pdf_files) ? $object->fk_bank.'/statement/'.$object->id.'/'.basename((string) end($pdf_files)) : null;
+		if ($object->last_main_doc !== $new_main_doc) {
+			$object->last_main_doc = $new_main_doc;
+			$object->update($user);
+		}
+	}
+}
+
 // Action: Add statement (Creation)
 if ($action == 'add' && $can_edit) {
 	$object->ref = trim(GETPOST('ref', 'alpha'));
 	$object->fk_bank = GETPOSTINT('fk_bank');
-	$object->dt_from = GETPOSTDATE('dt_from', '', 'tzuserrel');
-	$object->dt_to = GETPOSTDATE('dt_to', '', 'tzuserrel');
+	$object->dt_from = GETPOSTDATE('dt_from', '12:00:00', 'tzuserrel');
+	$object->dt_to = GETPOSTDATE('dt_to', '12:00:00', 'tzuserrel');
 	$op_bal = GETPOST('opening_balance', 'alpha');
 	$cl_bal = GETPOST('closing_balance', 'alpha');
 	$tot_deb = GETPOST('total_debit', 'alpha');
@@ -190,7 +218,7 @@ if ($action == 'confirm_validate' && $confirm == 'yes' && $can_edit) {
 	$nb_lines = count($object->lines);
 	if ($object->nb_operations !== null && $object->nb_operations > 0 && $nb_lines != $object->nb_operations) {
 		setEventMessages($langs->trans("ErrorLinesCountMismatchWithNbOperations", $nb_lines, $object->nb_operations), null, 'errors');
-		header("Location: ".$_SERVER["PHP_SELF"]."?id=".$object->id);
+		header("Location: ".$_SERVER["PHP_SELF"]."?mainmenu=accountancy&id=".$object->id);
 		exit;
 	}
 
@@ -200,7 +228,7 @@ if ($action == 'confirm_validate' && $confirm == 'yes' && $can_edit) {
 	} else {
 		setEventMessages($object->error, $object->errors, 'errors');
 	}
-	header("Location: ".$_SERVER["PHP_SELF"]."?id=".$object->id);
+	header("Location: ".$_SERVER["PHP_SELF"]."?mainmenu=accountancy&id=".$object->id);
 	exit;
 }
 
@@ -212,7 +240,7 @@ if ($action == 'confirm_reopen' && $confirm == 'yes' && $can_edit) {
 	} else {
 		setEventMessages($object->error, $object->errors, 'errors');
 	}
-	header("Location: ".$_SERVER["PHP_SELF"]."?id=".$object->id);
+	header("Location: ".$_SERVER["PHP_SELF"]."?mainmenu=accountancy&id=".$object->id);
 	exit;
 }
 
@@ -231,8 +259,8 @@ if ($action == 'confirm_delete' && $confirm == 'yes' && $can_delete) {
 // Action: Update header
 if ($action == 'update_header' && $can_edit && $object->status != BankRecord::STATUS_VALIDATED) {
 	$object->ref = trim(GETPOST('ref', 'alpha'));
-	$object->dt_from = GETPOSTDATE('dt_from', '', 'tzuserrel');
-	$object->dt_to = GETPOSTDATE('dt_to', '', 'tzuserrel');
+	$object->dt_from = GETPOSTDATE('dt_from', '12:00:00', 'tzuserrel');
+	$object->dt_to = GETPOSTDATE('dt_to', '12:00:00', 'tzuserrel');
 	$op_bal = GETPOST('opening_balance', 'alpha');
 	$cl_bal = GETPOST('closing_balance', 'alpha');
 	$tot_deb = GETPOST('total_debit', 'alpha');
@@ -253,14 +281,14 @@ if ($action == 'update_header' && $can_edit && $object->status != BankRecord::ST
 	} else {
 		setEventMessages($object->error, $object->errors, 'errors');
 	}
-	header("Location: ".$_SERVER["PHP_SELF"]."?id=".$object->id);
+	header("Location: ".$_SERVER["PHP_SELF"]."?mainmenu=accountancy&id=".$object->id);
 	exit;
 }
 
 // Action: Add line
 if ($action == 'addline' && $can_edit && $object->status != BankRecord::STATUS_VALIDATED && !empty($allow_manual_lines)) {
-	$bdate = GETPOSTDATE('bdate', '', 'tzuserrel');
-	$vdate = GETPOSTDATE('vdate', '', 'tzuserrel');
+	$bdate = GETPOSTDATE('bdate', '12:00:00', 'tzuserrel');
+	$vdate = GETPOSTDATE('vdate', '12:00:00', 'tzuserrel');
 	if (empty($bdate)) {
 		$bdate = dol_now();
 	}
@@ -321,8 +349,8 @@ if ($action == 'addline' && $can_edit && $object->status != BankRecord::STATUS_V
 
 // Action: Update line
 if ($action == 'updateline' && $can_edit && $object->status != BankRecord::STATUS_VALIDATED) {
-	$bdate = GETPOSTDATE('bdate', '', 'tzuserrel');
-	$vdate = GETPOSTDATE('vdate', '', 'tzuserrel');
+	$bdate = GETPOSTDATE('bdate', '12:00:00', 'tzuserrel');
+	$vdate = GETPOSTDATE('vdate', '12:00:00', 'tzuserrel');
 	$label = trim(GETPOST('label', 'restricthtml'));
 	$deb_str = GETPOST('amount_debit', 'alpha');
 	$crd_str = GETPOST('amount_credit', 'alpha');
@@ -386,27 +414,7 @@ if ($action == 'confirm_deleteline' && $confirm == 'yes' && $can_delete && $line
 	} else {
 		setEventMessages($object->error, $object->errors, 'errors');
 	}
-	header("Location: ".$_SERVER["PHP_SELF"]."?id=".$object->id);
-	exit;
-}
-
-
-// Action: Upload PDF document
-if ($action == 'upload_pdf' && $can_edit && !empty($_FILES['statement_pdf']['name'])) {
-	$target_dir = $conf->bank->dir_output.'/'.$object->fk_bank.'/statement/'.$object->id;
-	if (!is_dir($target_dir)) {
-		dol_mkdir($target_dir);
-	}
-	$clean_name = dol_sanitizeFileName($_FILES['statement_pdf']['name']);
-	$tmp_file = $_FILES['statement_pdf']['tmp_name'];
-	if (dol_move_uploaded_file($tmp_file, $target_dir.'/'.$clean_name, 1)) {
-		$object->last_main_doc = $object->fk_bank.'/statement/'.$object->id.'/'.$clean_name;
-		$object->update($user);
-		setEventMessages($langs->trans("FileTransferComplete"), null, 'mesgs');
-	} else {
-		setEventMessages($langs->trans("ErrorFailedToSaveFile"), null, 'errors');
-	}
-	header("Location: ".$_SERVER["PHP_SELF"]."?id=".$object->id);
+	header("Location: ".$_SERVER["PHP_SELF"]."?mainmenu=accountancy&id=".$object->id);
 	exit;
 }
 
@@ -424,7 +432,7 @@ if ($action == 'create') {
 
 	print load_fiche_titre($title, '', 'fa-file-invoice-dollar');
 
-	print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'">';
+	print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy">';
 	print '<input type="hidden" name="token" value="'.newToken().'">';
 	print '<input type="hidden" name="action" value="add">';
 
@@ -561,14 +569,14 @@ if ($action == 'validate') {
 	if (!$lines_count_matches) {
 		setEventMessages($warn_msg, null, 'warnings');
 	} else {
-		print $form->formconfirm($_SERVER["PHP_SELF"].'?id='.$object->id, $langs->trans('Validate'), $langs->trans('ConfirmValidateBankStatement'), 'confirm_validate', '', 0, 1);
+		print $form->formconfirm($_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id, $langs->trans('Validate'), $langs->trans('ConfirmValidateBankStatement'), 'confirm_validate', '', 0, 1);
 	}
 } elseif ($action == 'reopen') {
-	print $form->formconfirm($_SERVER["PHP_SELF"].'?id='.$object->id, $langs->trans('ReOpen'), $langs->trans('ConfirmReopenBankStatement'), 'confirm_reopen', '', 0, 1);
+	print $form->formconfirm($_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id, $langs->trans('ReOpen'), $langs->trans('ConfirmReopenBankStatement'), 'confirm_reopen', '', 0, 1);
 } elseif ($action == 'delete') {
-	print $form->formconfirm($_SERVER["PHP_SELF"].'?id='.$object->id, $langs->trans('DeleteBankStatement'), $langs->trans('ConfirmDeleteObject'), 'confirm_delete', '', 0, 1);
+	print $form->formconfirm($_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id, $langs->trans('DeleteBankStatement'), $langs->trans('ConfirmDeleteObject'), 'confirm_delete', '', 0, 1);
 } elseif ($action == 'ask_deleteline') {
-	print $form->formconfirm($_SERVER["PHP_SELF"].'?id='.$object->id.'&lineid='.$lineid, $langs->trans('DeleteLine'), $langs->trans('ConfirmDeleteLine'), 'confirm_deleteline', '', 0, 1);
+	print $form->formconfirm($_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&lineid='.$lineid, $langs->trans('DeleteLine'), $langs->trans('ConfirmDeleteLine'), 'confirm_deleteline', '', 0, 1);
 }
 
 $head = bankstatementPrepareHead($object);
@@ -592,7 +600,7 @@ print '<div class="underbanner clearboth"></div>';
 
 if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STATUS_VALIDATED) {
 	// Edit header form
-	print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'">';
+	print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'">';
 	print '<input type="hidden" name="token" value="'.newToken().'">';
 	print '<input type="hidden" name="action" value="update_header">';
 
@@ -612,7 +620,7 @@ if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STAT
 
 	print '<div class="center marginbottomonly margintoponly">';
 	print '<input type="submit" class="button button-save" value="'.$langs->trans("Save").'"> ';
-	print '<a href="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'" class="button button-cancel">'.$langs->trans("Cancel").'</a>';
+	print '<a href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'" class="button button-cancel">'.$langs->trans("Cancel").'</a>';
 	print '</div>';
 	print '</form>';
 } else {
@@ -700,14 +708,7 @@ if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STAT
 			print '</a>';
 		}
 	} else {
-		print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'" enctype="multipart/form-data" class="inline-block">';
-		print '<input type="hidden" name="token" value="'.newToken().'">';
-		print '<input type="hidden" name="action" value="upload_pdf">';
-		print '<label class="button button-small" style="cursor:pointer;" title="'.$langs->trans("Upload").'">';
-		print '<span class="fas fa-file-upload paddingright"></span> '.$langs->trans("Upload").' PDF';
-		print '<input type="file" name="statement_pdf" accept=".pdf" style="display:none;" onchange="this.form.submit();">';
-		print '</label>';
-		print '</form>';
+		print '<a href="#bankstatement-documents" class="opacitymedium"><span class="fas fa-paperclip paddingright"></span>'.$langs->trans("Upload").'</a>';
 	}
 	print '</td></tr>';
 
@@ -791,7 +792,7 @@ $can_delete_lines = ($can_delete && $object->status != BankRecord::STATUS_VALIDA
 print '<div class="div-table-responsive-no-min">';
 
 if ($can_add_or_edit && ($can_add_lines || $action == 'editline')) {
-	print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'">';
+	print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'">';
 	print '<input type="hidden" name="token" value="'.newToken().'">';
 	if ($action == 'editline') {
 		print '<input type="hidden" name="action" value="updateline">';
@@ -868,7 +869,7 @@ if ($num_lines > 0) {
 			print '</td>';
 			print '<td class="center nowrap">';
 			print '<input type="submit" class="button button-save button-small" value="'.$langs->trans("Save").'"> ';
-			print '<a href="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'" class="button button-cancel button-small">'.$langs->trans("Cancel").'</a>';
+			print '<a href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'" class="button button-cancel button-small">'.$langs->trans("Cancel").'</a>';
 			print '</td>';
 			print '</tr>';
 		} else {
@@ -924,11 +925,11 @@ if ($num_lines > 0) {
 			// Actions
 			print '<td class="center nowrap">';
 			if ($can_add_or_edit) {
-				print '<a href="'.$_SERVER["PHP_SELF"]."?id=".$object->id."&action=editline&lineid=".$line->id.'" class="editfielda paddingright" title="'.$langs->trans("Edit").'">';
+				print '<a href="'.$_SERVER["PHP_SELF"]."?mainmenu=accountancy&id=".$object->id."&action=editline&lineid=".$line->id.'" class="editfielda paddingright" title="'.$langs->trans("Edit").'">';
 				print img_picto($langs->trans("Edit"), 'edit');
 				print '</a>';
 				if ($can_delete_lines) {
-					print '<a href="'.$_SERVER["PHP_SELF"]."?id=".$object->id."&action=ask_deleteline&lineid=".$line->id.'" class="paddingleft" title="'.$langs->trans("Delete").'">';
+					print '<a href="'.$_SERVER["PHP_SELF"]."?mainmenu=accountancy&id=".$object->id."&action=ask_deleteline&lineid=".$line->id.'" class="paddingleft" title="'.$langs->trans("Delete").'">';
 					print img_picto($langs->trans("Delete"), 'delete');
 					print '</a>';
 				}
@@ -959,6 +960,17 @@ if ($can_add_or_edit && ($can_add_lines || $action == 'editline')) {
 	print '</form>';
 }
 
+print '</div>';
+
+// Standard Dolibarr Linked Documents + Drag & Drop
+$filearray = dol_dir_list($upload_dir, "files", 0, '', '(\.meta|_preview.*\.png)$', $sortfield, (strtolower($sortorder) == 'desc' ? SORT_DESC : SORT_ASC), 1);
+$modulepart = 'bank';
+$param = '&mainmenu=accountancy&id='.$object->id;
+$moreparam = '&mainmenu=accountancy';
+$relativepathwithnofile = $object->fk_bank.'/statement/'.$object->id.'/';
+print '<div id="bankstatement-documents" class="margintoponly">';
+include DOL_DOCUMENT_ROOT.'/core/tpl/document_actions_post_headers.tpl.php';
+ezcomptaPrintDragAndDropUploadScript();
 print '</div>';
 
 llxFooter();

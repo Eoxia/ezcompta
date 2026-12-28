@@ -92,6 +92,7 @@ AutoLinkImportedLines=Rattacher les lignes importées
 LinesLinkedCount=%d ligne(s) importée(s) rattachée(s) à ce relevé.
 ToCreate=À créer
 Upcoming=À venir
+DragAndDropFileHere=Glissez-déposez votre/vos fichier(s) ici ou cliquez sur Choisir un fichier ci-dessus
 BankStatementNumberingModules=Modèles de numérotation des relevés bancaires
 BankStatementModelBankalchimiste=Bankalchimiste
 BankStatementModelBankalchimisteDesc=Transforme un masque personnalisé en numéro de relevé.

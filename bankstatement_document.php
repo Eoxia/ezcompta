@@ -206,7 +206,7 @@ foreach ($filearray as $key => $file) {
 
 // Object card
 // ------------------------------------------------------------
-$linkback = '<a href="'.dol_buildpath('/ezcompta/bankstatement_list.php', 1).'?restore_lastsearch_values=1'.(!empty($socid) ? '&socid='.$socid : '').'">'.$langs->trans("BackToList").'</a>';
+$linkback = '<a href="'.dol_buildpath('/ezcompta/bankstatement_list.php', 1).'?mainmenu=accountancy&restore_lastsearch_values=1'.(!empty($socid) ? '&socid='.$socid : '').'">'.$langs->trans("BackToList").'</a>';
 
 $morehtmlref = '<div class="refidno">';
 /*
@@ -267,10 +267,12 @@ print '</div>';
 print dol_get_fiche_end();
 
 $modulepart = 'bank';
-$param = '&id='.$object->id;
+$param = '&mainmenu=accountancy&id='.$object->id;
+$moreparam = '&mainmenu=accountancy';
 $relativepathwithnofile = $object->fk_bank.'/statement/'.$object->id.'/';
 
 include DOL_DOCUMENT_ROOT.'/core/tpl/document_actions_post_headers.tpl.php';
+ezcomptaPrintDragAndDropUploadScript();
 
 // End of page
 llxFooter();

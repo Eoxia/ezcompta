@@ -91,6 +91,7 @@ AutoLinkImportedLines=Link imported lines
 LinesLinkedCount=%d imported line(s) linked to this bank statement.
 ToCreate=To create
 Upcoming=Upcoming
+DragAndDropFileHere=Drag and drop your file(s) here or click Choose file above
 BankStatementNumberingModules=Bank statement numbering models
 BankStatementModelBankalchimiste=Bankalchimiste
 BankStatementModelBankalchimisteDesc=Transforms a custom mask into a bank statement number.

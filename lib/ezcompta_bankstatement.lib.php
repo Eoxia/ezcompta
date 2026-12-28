@@ -93,3 +93,88 @@ function bankstatementPrepareHead($object)
 
 	return $head;
 }
+
+/**
+ * Print standard HTML5 drag-and-drop enhancement for Dolibarr form_attach_new_file()
+ *
+ * @return void
+ */
+function ezcomptaPrintDragAndDropUploadScript()
+{
+	global $langs;
+
+	$langs->load("ezcompta@ezcompta");
+	$drop_text = dol_escape_js($langs->transnoentities("DragAndDropFileHere"));
+
+	print '<style>
+	.ezc-dropzone {
+		border: 2px dashed #b5c3d6;
+		border-radius: 6px;
+		padding: 12px 16px;
+		margin-top: 8px;
+		margin-bottom: 10px;
+		background: #fafbfd;
+		text-align: center;
+		color: #556;
+		transition: background-color 0.15s ease, border-color 0.15s ease;
+		cursor: pointer;
+	}
+	.ezc-dropzone.ezc-dropzone-active {
+		border-color: #263c5c;
+		background: #eef4fc;
+		color: #263c5c;
+	}
+	</style>';
+	print '<script>
+	jQuery(function($) {
+		$(".divattachnewfile").removeClass("hidden");
+		$(".formattachnewfile").each(function() {
+			var $container = $(this);
+			var $form = $container.find("form#formuserfile, form").first();
+			var $fileInput = $form.find("input[type=\'file\']").first();
+			var $submitBtn = $form.find("input[name=\'sendit\']").first();
+			if (!$form.length || !$fileInput.length || $fileInput.prop("disabled")) {
+				return;
+			}
+			var $drop = $("<div class=\"ezc-dropzone\"><span class=\"fas fa-cloud-upload-alt paddingright\"></span>'.$drop_text.'</div>");
+			$form.append($drop);
+			$drop.on("click", function() {
+				$fileInput.trigger("click");
+			});
+			$drop.on("dragenter dragover", function(e) {
+				e.preventDefault();
+				e.stopPropagation();
+				$drop.addClass("ezc-dropzone-active");
+			});
+			$drop.on("dragleave dragend", function(e) {
+				e.preventDefault();
+				e.stopPropagation();
+				$drop.removeClass("ezc-dropzone-active");
+			});
+			$drop.on("drop", function(e) {
+				e.preventDefault();
+				e.stopPropagation();
+				$drop.removeClass("ezc-dropzone-active");
+				var dt = e.originalEvent && e.originalEvent.dataTransfer;
+				if (!dt || !dt.files || !dt.files.length) {
+					return;
+				}
+				try {
+					var transfer = new DataTransfer();
+					for (var i = 0; i < dt.files.length; i++) {
+						transfer.items.add(dt.files[i]);
+					}
+					$fileInput[0].files = transfer.files;
+				} catch (err) {
+					$fileInput[0].files = dt.files;
+				}
+				if ($submitBtn.length) {
+					$submitBtn.trigger("click");
+				} else {
+					$form.trigger("submit");
+				}
+			});
+		});
+	});
+	</script>';
+}

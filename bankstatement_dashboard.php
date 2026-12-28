@@ -244,8 +244,8 @@ if ($action == 'import_temp_folder' && $account_id > 0 && ($user->hasRight('banq
 if ($action == 'save_statement' && ($user->hasRight('banque', 'modifier') || $user->hasRight('banque', 'write'))) {
 	$record_id = GETPOSTINT('record_id');
 	$ref = GETPOST('ref', 'alphanohtml');
-	$dt_from = GETPOSTDATE('dt_from');
-	$dt_to = GETPOSTDATE('dt_to');
+	$dt_from = GETPOSTDATE('dt_from', '12:00:00', 'tzuserrel');
+	$dt_to = GETPOSTDATE('dt_to', '12:00:00', 'tzuserrel');
 	$opening_balance = price2num(GETPOST('opening_balance', 'alpha'));
 	$closing_balance = price2num(GETPOST('closing_balance', 'alpha'));
 	$total_debit = price2num(GETPOST('total_debit', 'alpha'));
