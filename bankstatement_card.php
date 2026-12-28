@@ -480,11 +480,32 @@ if ($action == 'create') {
 	print $form->selectDate($prefill_dt_from, 'dt_from').' '.$langs->trans("To").' '.$form->selectDate($prefill_dt_to, 'dt_to');
 	print '</td></tr>';
 
+	$create_prev_stmt = null;
+	$create_next_stmt = null;
+	if ($prefill_fk_bank > 0) {
+		$probe = new BankRecord($db);
+		$probe->fk_bank = $prefill_fk_bank;
+		$probe->dt_from = $prefill_dt_from;
+		$probe->dt_to = $prefill_dt_to;
+		$create_prev_stmt = $probe->fetchPreviousStatement();
+		$create_next_stmt = $probe->fetchNextStatement();
+	}
+	$prefill_opening = ($create_prev_stmt !== null && $create_prev_stmt->closing_balance !== null) ? price2num($create_prev_stmt->closing_balance) : '';
+	$prefill_closing = ($create_next_stmt !== null && $create_next_stmt->opening_balance !== null) ? price2num($create_next_stmt->opening_balance) : '';
+
 	// Opening Balance
-	print '<tr><td>'.$langs->trans("InitialBalance").'</td><td><input type="text" name="opening_balance" class="width100 right" placeholder="0.00"> €</td></tr>';
+	print '<tr><td>'.$langs->trans("InitialBalance").'</td><td><input type="text" name="opening_balance" class="width100 right" placeholder="0.00" value="'.dol_escape_htmltag((string) $prefill_opening).'"> €';
+	if ($create_prev_stmt !== null) {
+		print ' <span class="marginleftonly">'.$langs->trans("PreviousStatementContinuity").' : '.ezcomptaFormatContinuityHtml($create_prev_stmt, $create_prev_stmt->closing_balance, ($prefill_opening !== '' ? (float) $prefill_opening : null), 'NoPreviousStatement', 'opening_balance').'</span>';
+	}
+	print '</td></tr>';
 
 	// Ending Balance
-	print '<tr><td>'.$langs->trans("EndingBalance").'</td><td><input type="text" name="closing_balance" class="width100 right" placeholder="0.00"> €</td></tr>';
+	print '<tr><td>'.$langs->trans("EndingBalance").'</td><td><input type="text" name="closing_balance" class="width100 right" placeholder="0.00" value="'.dol_escape_htmltag((string) $prefill_closing).'"> €';
+	if ($create_next_stmt !== null) {
+		print ' <span class="marginleftonly">'.$langs->trans("NextStatementContinuity").' : '.ezcomptaFormatContinuityHtml($create_next_stmt, $create_next_stmt->opening_balance, ($prefill_closing !== '' ? (float) $prefill_closing : null), 'NoNextStatement', 'closing_balance').'</span>';
+	}
+	print '</td></tr>';
 
 	// Total Debit
 	print '<tr><td>'.$langs->trans("TotalDebit").'</td><td><input type="text" name="total_debit" class="width100 right" placeholder="0.00"> €</td></tr>';
@@ -598,8 +619,9 @@ $morehtmlref .= '</div>';
 
 dol_banner_tab($object, 'ref', $linkback, 1, 'ref', 'ref', $morehtmlref);
 
-// Check continuity with previous statement & out-of-period lines
+// Check continuity with previous & next statements & out-of-period lines
 $prev_statement = $object->fetchPreviousStatement();
+$next_statement = $object->fetchNextStatement();
 $dt_from_ymd = !empty($object->dt_from) ? dol_print_date($object->dt_from, '%Y-%m-%d') : '';
 $dt_to_ymd = !empty($object->dt_to) ? dol_print_date($object->dt_to, '%Y-%m-%d') : '';
 $out_of_period_count = 0;
@@ -625,8 +647,12 @@ if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STAT
 	print '<tr><td>'.$langs->trans("Period").'</td><td>';
 	print $form->selectDate($object->dt_from, 'dt_from').' '.$langs->trans("To").' '.$form->selectDate($object->dt_to, 'dt_to');
 	print '</td></tr>';
-	print '<tr><td>'.$langs->trans("InitialBalance").'</td><td><input type="text" name="opening_balance" value="'.price2num($object->opening_balance).'" class="width100 right"> €</td></tr>';
-	print '<tr><td>'.$langs->trans("EndingBalance").'</td><td><input type="text" name="closing_balance" value="'.price2num($object->closing_balance).'" class="width100 right"> €</td></tr>';
+	print '<tr><td>'.$langs->trans("InitialBalance").'</td><td><input type="text" name="opening_balance" value="'.price2num($object->opening_balance).'" class="width100 right"> €';
+	print ' <span class="marginleftonly">'.$langs->trans("PreviousStatementContinuity").' : '.ezcomptaFormatContinuityHtml($prev_statement, ($prev_statement !== null ? $prev_statement->closing_balance : null), $object->opening_balance, 'NoPreviousStatement', 'opening_balance').'</span>';
+	print '</td></tr>';
+	print '<tr><td>'.$langs->trans("EndingBalance").'</td><td><input type="text" name="closing_balance" value="'.price2num($object->closing_balance).'" class="width100 right"> €';
+	print ' <span class="marginleftonly">'.$langs->trans("NextStatementContinuity").' : '.ezcomptaFormatContinuityHtml($next_statement, ($next_statement !== null ? $next_statement->opening_balance : null), $object->closing_balance, 'NoNextStatement', 'closing_balance').'</span>';
+	print '</td></tr>';
 	print '<tr><td>'.$langs->trans("TotalDebit").'</td><td><input type="text" name="total_debit" value="'.price2num($object->total_debit).'" class="width100 right"> €</td></tr>';
 	print '<tr><td>'.$langs->trans("TotalCredit").'</td><td><input type="text" name="total_credit" value="'.price2num($object->total_credit).'" class="width100 right"> €</td></tr>';
 	print '<tr><td>'.$langs->trans("NbOfOperations").'</td><td><input type="number" name="nb_operations" value="'.($object->nb_operations !== null ? (int) $object->nb_operations : '').'" class="width100"></td></tr>';
@@ -662,22 +688,7 @@ if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STAT
 	print '</td></tr>';
 
 	print '<tr><td>'.$langs->trans("PreviousStatementContinuity").'</td><td class="right nowrap">';
-	if ($prev_statement !== null) {
-		print $prev_statement->getNomUrl(1);
-		if ($prev_statement->closing_balance !== null) {
-			print ' <span class="opacitymedium">('.price($prev_statement->closing_balance).')</span>';
-			if ($object->opening_balance !== null) {
-				$cont_diff = round((float) $object->opening_balance - (float) $prev_statement->closing_balance, 2);
-				if (abs($cont_diff) < 0.001) {
-					print ' <span class="badge badge-status4 font-small"><span class="fas fa-check"></span></span>';
-				} else {
-					print ' <span class="badge badge-status8 font-small bold"><span class="fas fa-exclamation-triangle paddingright"></span>'.price($cont_diff).'</span>';
-				}
-			}
-		}
-	} else {
-		print '<span class="opacitymedium font-small">'.$langs->trans("NoPreviousStatement").'</span>';
-	}
+	print ezcomptaFormatContinuityHtml($prev_statement, ($prev_statement !== null ? $prev_statement->closing_balance : null), $object->opening_balance, 'NoPreviousStatement');
 	print '</td></tr>';
 
 	// Closing Balance
@@ -690,6 +701,10 @@ if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STAT
 	} else {
 		print '<span class="opacitymedium">&mdash;</span>';
 	}
+	print '</td></tr>';
+
+	print '<tr><td>'.$langs->trans("NextStatementContinuity").'</td><td class="right nowrap">';
+	print ezcomptaFormatContinuityHtml($next_statement, ($next_statement !== null ? $next_statement->opening_balance : null), $object->closing_balance, 'NoNextStatement');
 	print '</td></tr>';
 
 	// Gap

@@ -131,6 +131,44 @@ function ezcomptaFormatBankAccountLink($account)
 }
 
 /**
+ * Format adjacent statement balance continuity HTML (for view and form inputs)
+ *
+ * @param  BankRecord|null $adj_statement   Adjacent statement (previous or next)
+ * @param  float|null      $adj_balance     Closing balance of previous or opening balance of next
+ * @param  float|null      $current_balance Current statement balance to compare against
+ * @param  string          $empty_label     Translation label when no adjacent statement exists
+ * @param  string          $input_selector  Optional jQuery/DOM input name to copy $adj_balance into
+ * @return string                           HTML snippet
+ */
+function ezcomptaFormatContinuityHtml($adj_statement, $adj_balance, $current_balance, $empty_label, $input_selector = '')
+{
+	global $langs;
+
+	if ($adj_statement === null) {
+		return '<span class="opacitymedium font-small">'.$langs->trans($empty_label).'</span>';
+	}
+
+	$out = $adj_statement->getNomUrl(1);
+	if ($adj_balance !== null) {
+		$out .= ' <span class="opacitymedium">('.price($adj_balance).')</span>';
+		if ($current_balance !== null) {
+			$diff = round((float) $current_balance - (float) $adj_balance, 2);
+			if (abs($diff) < 0.001) {
+				$out .= ' <span class="badge badge-status4 font-small"><span class="fas fa-check"></span></span>';
+			} else {
+				$out .= ' <span class="badge badge-status8 font-small bold"><span class="fas fa-exclamation-triangle paddingright"></span>'.price($diff).'</span>';
+			}
+		}
+		if ($input_selector !== '') {
+			$num_val = price2num($adj_balance);
+			$out .= ' <button type="button" class="button button-small" onclick="var inp=document.querySelector(\'input[name=\\\''.dol_escape_js($input_selector).'\\\']\'); if(inp){inp.value=\''.dol_escape_js((string) $num_val).'\';}">'.$langs->trans("ApplyBalance").'</button>';
+		}
+	}
+
+	return $out;
+}
+
+/**
  * Print standard HTML5 drag-and-drop enhancement for Dolibarr form_attach_new_file()
  *
  * @return void

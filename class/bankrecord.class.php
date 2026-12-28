@@ -686,35 +686,67 @@ class BankRecord extends CommonObject
 	}
 
 	/**
-	 * Fetch the immediate previous statement on the same bank account
+	 * Fetch an adjacent statement ('prev' or 'next') on the same bank account
 	 *
-	 * @return BankRecord|null Previous BankRecord or null if none
+	 * @param  string $direction 'prev' or 'next'
+	 * @return BankRecord|null   Adjacent BankRecord or null if none
 	 */
-	public function fetchPreviousStatement()
+	protected function fetchAdjacentStatement($direction)
 	{
-		if (empty($this->id) || empty($this->fk_bank) || empty($this->dt_from)) {
+		if (empty($this->fk_bank)) {
+			return null;
+		}
+		$ref_date = ($direction === 'prev') ? $this->dt_from : $this->dt_to;
+		if (empty($ref_date)) {
 			return null;
 		}
 
 		$sql = "SELECT rowid FROM ".MAIN_DB_PREFIX.$this->table_element." ";
 		$sql .= "WHERE fk_bank = ".((int) $this->fk_bank)." ";
-		$sql .= "AND rowid != ".((int) $this->id)." ";
-		$sql .= "AND dt_to < '".dol_print_date($this->dt_from, '%Y-%m-%d')."' ";
-		$sql .= "ORDER BY dt_to DESC, rowid DESC LIMIT 1";
+		if (!empty($this->id)) {
+			$sql .= "AND rowid != ".((int) $this->id)." ";
+		}
+		if ($direction === 'prev') {
+			$sql .= "AND dt_to < '".dol_print_date($ref_date, '%Y-%m-%d')."' ";
+			$sql .= "ORDER BY dt_to DESC, rowid DESC LIMIT 1";
+		} else {
+			$sql .= "AND dt_from > '".dol_print_date($ref_date, '%Y-%m-%d')."' ";
+			$sql .= "ORDER BY dt_from ASC, rowid ASC LIMIT 1";
+		}
 
 		$resql = $this->db->query($sql);
 		if ($resql) {
 			$obj = $this->db->fetch_object($resql);
 			$this->db->free($resql);
 			if ($obj && !empty($obj->rowid)) {
-				$prev = new BankRecord($this->db);
-				if ($prev->fetch((int) $obj->rowid) > 0) {
-					return $prev;
+				$adj = new BankRecord($this->db);
+				if ($adj->fetch((int) $obj->rowid) > 0) {
+					return $adj;
 				}
 			}
 		}
 
 		return null;
+	}
+
+	/**
+	 * Fetch the immediate previous statement on the same bank account
+	 *
+	 * @return BankRecord|null Previous BankRecord or null if none
+	 */
+	public function fetchPreviousStatement()
+	{
+		return $this->fetchAdjacentStatement('prev');
+	}
+
+	/**
+	 * Fetch the immediate next statement on the same bank account
+	 *
+	 * @return BankRecord|null Next BankRecord or null if none
+	 */
+	public function fetchNextStatement()
+	{
+		return $this->fetchAdjacentStatement('next');
 	}
 
 	/**
@@ -774,6 +806,22 @@ class BankRecord extends CommonObject
 		if ($this->nb_operations !== null && $this->nb_operations > 0 && $nb_lines != $this->nb_operations) {
 			$this->error = $langs->trans("ErrorLinesCountMismatchWithNbOperations", $nb_lines, $this->nb_operations);
 			return -1;
+		}
+
+		$prev = $this->fetchPreviousStatement();
+		if ($prev !== null && $prev->closing_balance !== null && $this->opening_balance !== null) {
+			if (abs((float) $this->opening_balance - (float) $prev->closing_balance) >= 0.001) {
+				$this->error = $langs->trans("ErrorOpeningBalanceMismatchPrev", price($this->opening_balance), price($prev->closing_balance), $prev->ref);
+				return -1;
+			}
+		}
+
+		$next = $this->fetchNextStatement();
+		if ($next !== null && $next->opening_balance !== null && $this->closing_balance !== null) {
+			if (abs((float) $this->closing_balance - (float) $next->opening_balance) >= 0.001) {
+				$this->error = $langs->trans("ErrorClosingBalanceMismatchNext", price($this->closing_balance), price($next->opening_balance), $next->ref);
+				return -1;
+			}
 		}
 
 		$this->status = self::STATUS_VALIDATED;
