@@ -373,7 +373,8 @@ class BankRecord extends CommonObject
 			$this->rowid = $this->id;
 
 			if (!$notrigger) {
-				$result = $this->call_trigger('BANKRECORD_CREATE', $user);
+				$this->prepareActionMessage('EZCOMPTA_BANKRECORD_CREATE');
+				$result = $this->call_trigger('EZCOMPTA_BANKRECORD_CREATE', $user);
 				if ($result < 0) {
 					$error++;
 				}
@@ -494,7 +495,8 @@ class BankRecord extends CommonObject
 		$resql = $this->db->query($sql);
 		if ($resql) {
 			if (!$notrigger) {
-				$result = $this->call_trigger('BANKRECORD_MODIFY', $user);
+				$this->prepareActionMessage('EZCOMPTA_BANKRECORD_MODIFY');
+				$result = $this->call_trigger('EZCOMPTA_BANKRECORD_MODIFY', $user);
 				if ($result < 0) {
 					return -1;
 				}
@@ -521,7 +523,8 @@ class BankRecord extends CommonObject
 		$error = 0;
 
 		if (!$notrigger) {
-			$result = $this->call_trigger('BANKRECORD_DELETE', $user);
+			$this->prepareActionMessage('EZCOMPTA_BANKRECORD_DELETE');
+			$result = $this->call_trigger('EZCOMPTA_BANKRECORD_DELETE', $user);
 			if ($result < 0) {
 				$error++;
 			}
@@ -871,7 +874,8 @@ class BankRecord extends CommonObject
 		$this->fk_user_valid = $user->id;
 		$res = $this->update($user, 1);
 		if ($res > 0 && !$notrigger) {
-			$trigres = $this->call_trigger('BANKRECORD_VALIDATE', $user);
+			$this->prepareActionMessage('EZCOMPTA_BANKRECORD_VALIDATE');
+			$trigres = $this->call_trigger('EZCOMPTA_BANKRECORD_VALIDATE', $user);
 			if ($trigres < 0) {
 				return -1;
 			}
@@ -893,7 +897,8 @@ class BankRecord extends CommonObject
 		$this->fk_user_valid = null;
 		$res = $this->update($user, 1);
 		if ($res > 0 && !$notrigger) {
-			$trigres = $this->call_trigger('BANKRECORD_REOPEN', $user);
+			$this->prepareActionMessage('EZCOMPTA_BANKRECORD_REOPEN');
+			$trigres = $this->call_trigger('EZCOMPTA_BANKRECORD_REOPEN', $user);
 			if ($trigres < 0) {
 				return -1;
 			}
@@ -1004,6 +1009,7 @@ class BankRecord extends CommonObject
 	 * @param  int         $status                  Status
 	 * @param  string|null $datas                   Datas
 	 * @param  string|null $import_key              Import key
+	 * @param  int         $notrigger               0=launch triggers, 1=disable
 	 * @return int                                  >0 if OK, <0 if KO
 	 */
 	public function addline(
@@ -1028,7 +1034,8 @@ class BankRecord extends CommonObject
 		$fk_bank = null,
 		$status = 0,
 		$datas = null,
-		$import_key = null
+		$import_key = null,
+		$notrigger = 0
 	) {
 		global $user;
 
@@ -1066,6 +1073,13 @@ class BankRecord extends CommonObject
 		$res = $line->create($user);
 		if ($res > 0) {
 			$this->fetch_lines();
+			if (!$notrigger) {
+				$this->prepareActionMessage('EZCOMPTA_BANKRECORD_ADDLINE', $line);
+				$trigres = $this->call_trigger('EZCOMPTA_BANKRECORD_ADDLINE', $user);
+				if ($trigres < 0) {
+					return -1;
+				}
+			}
 			return $res;
 		} else {
 			$this->error = $line->error;
@@ -1167,16 +1181,19 @@ class BankRecord extends CommonObject
 	/**
 	 * Delete or unlink a statement line from llx_bank_import
 	 *
-	 * @param  User $user    User that deletes
-	 * @param  int  $line_id ID of line to delete/unlink
-	 * @return int           >0 if OK, <0 if KO
+	 * @param  User $user      User that deletes
+	 * @param  int  $line_id   ID of line to delete/unlink
+	 * @param  int  $notrigger 0=launch triggers, 1=disable
+	 * @return int             >0 if OK, <0 if KO
 	 */
-	public function deleteline(User $user, $line_id)
+	public function deleteline(User $user, $line_id, $notrigger = 0)
 	{
 		$line = new BankRecordLine($this->db);
 		if ($line->fetch($line_id) > 0) {
 			if ($line->fk_bank_record_statement == $this->id || $line->fk_bank_record_import == $this->id) {
-				if (!empty($line->fk_bank_record_import) && $line->fk_bank_record_statement == $this->id) {
+				$was_detached = (!empty($line->fk_bank_record_import) && $line->fk_bank_record_statement == $this->id);
+				$line_snapshot = clone $line;
+				if ($was_detached) {
 					// Imported line: only detach from this official statement
 					$line->fk_bank_record_statement = null;
 					$res = $line->update($user);
@@ -1185,6 +1202,14 @@ class BankRecord extends CommonObject
 				}
 				if ($res > 0) {
 					$this->fetch_lines();
+					if (!$notrigger) {
+						$extra = $was_detached ? 'Action: Détachée du relevé officiel (import conservé)' : 'Action: Supprimée';
+						$this->prepareActionMessage('EZCOMPTA_BANKRECORD_DELETELINE', $line_snapshot, $extra);
+						$trigres = $this->call_trigger('EZCOMPTA_BANKRECORD_DELETELINE', $user);
+						if ($trigres < 0) {
+							return -1;
+						}
+					}
 					return 1;
 				}
 				$this->error = $line->error;
@@ -1192,5 +1217,83 @@ class BankRecord extends CommonObject
 			}
 		}
 		return -1;
+	}
+
+	/**
+	 * Populate actiontypecode, actionmsg2 (short label) and actionmsg (detailed content)
+	 * before invoking call_trigger() so ActionComm entries always contain complete statement/line details.
+	 *
+	 * @param  string              $action Trigger code
+	 * @param  BankRecordLine|null $line   Optional line object for ADDLINE / DELETELINE
+	 * @param  string              $extra  Optional extra note line
+	 * @return void
+	 */
+	public function prepareActionMessage($action, $line = null, $extra = '')
+	{
+		global $langs;
+
+		$langs->loadLangs(array('agenda', 'banks', 'bills', 'compta', 'ezcompta@ezcompta', 'other'));
+
+		$labelKeys = array(
+			'EZCOMPTA_BANKRECORD_CREATE'     => 'BankRecordCreatedInDolibarr',
+			'EZCOMPTA_BANKRECORD_MODIFY'     => 'BankRecordModifiedInDolibarr',
+			'EZCOMPTA_BANKRECORD_VALIDATE'   => 'BankRecordValidatedInDolibarr',
+			'EZCOMPTA_BANKRECORD_REOPEN'     => 'BankRecordReopenedInDolibarr',
+			'EZCOMPTA_BANKRECORD_DELETE'     => 'BankRecordDeletedInDolibarr',
+			'EZCOMPTA_BANKRECORD_ADDLINE'    => 'BankRecordAddLineInDolibarr',
+			'EZCOMPTA_BANKRECORD_DELETELINE' => 'BankRecordDeleteLineInDolibarr',
+			'EZCOMPTA_BANKRECORD_AUTOLINK'   => 'BankRecordAutoLinkInDolibarr',
+		);
+
+		$ref = !empty($this->newref) ? $this->newref : $this->ref;
+		$labelKey = isset($labelKeys[$action]) ? $labelKeys[$action] : $action;
+		$title = $langs->transnoentities($labelKey, $ref);
+
+		$lines = array($title);
+		$lines[] = $langs->transnoentities('Ref').': '.$ref.(!empty($this->ref_ext) ? ' ('.$langs->transnoentities('BankStatementRefExt').': '.$this->ref_ext.')' : '');
+		if (!empty($this->fk_bank)) {
+			$lines[] = $langs->transnoentities('BankAccount').': #'.((int) $this->fk_bank);
+		}
+		if (!empty($this->dt_from) && !empty($this->dt_to)) {
+			$lines[] = $langs->transnoentities('Period').': '.dol_print_date($this->dt_from, 'day').' - '.dol_print_date($this->dt_to, 'day');
+		}
+
+		if ($line !== null) {
+			$lines[] = $langs->transnoentities('LineId').': #'.((int) $line->id);
+			if (!empty($line->bdate)) {
+				$lines[] = $langs->transnoentities('Date').': '.dol_print_date($line->bdate, 'day')
+					.(!empty($line->vdate) ? ' ('.$langs->transnoentities('ValueDate').': '.dol_print_date($line->vdate, 'day').')' : '');
+			}
+			$lines[] = $langs->transnoentities('Label').': '.(string) $line->label;
+			$isoRef = !empty($line->end_to_end_id) ? $line->end_to_end_id : (!empty($line->check_number) ? $line->check_number : '');
+			if ($isoRef !== '') {
+				$lines[] = $langs->transnoentities('IsoRef').': '.$isoRef;
+			}
+			$amt = (float) $line->amount;
+			$lines[] = ($amt < 0 ? $langs->transnoentities('Debit').': -'.price(abs($amt)) : $langs->transnoentities('Credit').': +'.price($amt));
+		} else {
+			if ($this->opening_balance !== null) {
+				$lines[] = $langs->transnoentities('InitialBalance').': '.price($this->opening_balance);
+			}
+			if ($this->closing_balance !== null) {
+				$lines[] = $langs->transnoentities('EndingBalance').': '.price($this->closing_balance);
+			}
+			if ($this->total_debit !== null || $this->total_credit !== null) {
+				$lines[] = $langs->transnoentities('TotalDebit').': '.($this->total_debit !== null ? price($this->total_debit) : '-')
+					.' | '.$langs->transnoentities('TotalCredit').': '.($this->total_credit !== null ? price($this->total_credit) : '-');
+			}
+			if ($this->nb_operations !== null) {
+				$lines[] = $langs->transnoentities('NbOfOperations').': '.((int) $this->nb_operations);
+			}
+			$lines[] = $langs->transnoentities('Status').': '.trim(strip_tags(html_entity_decode((string) $this->getLibStatut(0), ENT_QUOTES, 'UTF-8')));
+		}
+
+		if ($extra !== '') {
+			$lines[] = $extra;
+		}
+
+		$this->actiontypecode = 'AC_OTH_AUTO';
+		$this->actionmsg2 = $title;
+		$this->actionmsg = implode("\n", $lines);
 	}
 }

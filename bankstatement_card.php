@@ -232,7 +232,26 @@ if ($action == 'add' && $can_edit) {
 						$default_date,
 						$default_date,
 						0.0,
-						$langs->trans("Operation").' '.$i
+						$langs->trans("Operation").' '.$i,
+						'EUR',
+						0.0,
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						0,
+						null,
+						null,
+						1
 					);
 				}
 			}
@@ -251,8 +270,8 @@ if ($action == 'auto_link' && $can_edit && $object->status == BankRecord::STATUS
 	$nb_linked = $object->auto_link_lines();
 	if ($nb_linked >= 0) {
 		if ($nb_linked > 0) {
-			$object->context['actionmsg'] = $langs->transnoentities("LinesLinkedCount", $nb_linked);
-			$object->call_trigger('BANKRECORD_AUTOLINK', $user);
+			$object->prepareActionMessage('EZCOMPTA_BANKRECORD_AUTOLINK', null, $langs->transnoentities("LinesLinkedCount", $nb_linked));
+			$object->call_trigger('EZCOMPTA_BANKRECORD_AUTOLINK', $user);
 		}
 		setEventMessages($langs->trans("LinesLinkedCount", $nb_linked), null, 'mesgs');
 	} else {

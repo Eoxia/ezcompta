@@ -163,3 +163,5 @@ EzComptaReadAccountingRights=Consulter l'accueil et l'arborescence comptable EzC
 EzComptaWriteAccountingRights=Modifier le plan comptable dans EzCompta
 EzComptaTransferBankRecordsRights=Transférer les écritures bancaires dans EzCompta
 EzComptaReadReportRights=Consulter le rapport E/S
+BankRecordAddLineInDolibarr=Ligne ajoutée au relevé bancaire %s
+BankRecordDeleteLineInDolibarr=Ligne supprimée du relevé bancaire %s

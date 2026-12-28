@@ -162,3 +162,5 @@ EzComptaReadAccountingRights=Read EzCompta home and accounting chart treeview
 EzComptaWriteAccountingRights=Edit accounting chart in EzCompta
 EzComptaTransferBankRecordsRights=Transfer bank entries in EzCompta
 EzComptaReadReportRights=Read inflow/outflow report
+BankRecordAddLineInDolibarr=Line added to bank statement %s
+BankRecordDeleteLineInDolibarr=Line removed from bank statement %s

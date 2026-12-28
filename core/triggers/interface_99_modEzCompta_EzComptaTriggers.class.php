@@ -3,7 +3,7 @@
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
+ * the Free Software Foundation; either version 3 of the License, or
  * (at your option) any later version.
  *
  * This program is distributed in the hope that it will be useful,
@@ -18,7 +18,7 @@
 /**
  * \file    core/triggers/interface_99_modEzCompta_EzComptaTriggers.class.php
  * \ingroup ezcompta
- * \brief   Trigger file for EzCompta (records ActionComm events for BankRecord lifecycle)
+ * \brief   Trigger file for EzCompta (completes Dolibarr ActionsAuto for draft BankRecord modifications)
  */
 
 require_once DOL_DOCUMENT_ROOT.'/core/triggers/dolibarrtriggers.class.php';
@@ -39,13 +39,16 @@ class InterfaceEzComptaTriggers extends DolibarrTriggers
 
 		$this->name = preg_replace('/^Interface/i', '', get_class($this));
 		$this->family = 'financial';
-		$this->description = 'EzCompta triggers to record bank statement events in agenda.';
+		$this->description = 'EzCompta triggers to record draft bank statement modifications in agenda.';
 		$this->version = '23.0.1';
 		$this->picto = 'ezcompta@ezcompta';
 	}
 
 	/**
 	 * Function called when a Dolibarr business event is done.
+	 * Dolibarr's interface_50_modAgenda_ActionsAuto handles all EZCOMPTA_BANKRECORD_* triggers
+	 * controlled by MAIN_AGENDA_ACTIONAUTO_* except *_MODIFY while status is draft (0).
+	 * This trigger records that draft MODIFY case when enabled in agenda setup, avoiding duplicates.
 	 *
 	 * @param  string       $action Event action code
 	 * @param  CommonObject $object Object
@@ -64,32 +67,20 @@ class InterfaceEzComptaTriggers extends DolibarrTriggers
 			return 0;
 		}
 
-		$labelKeys = array(
-			'BANKRECORD_CREATE'   => 'BankRecordCreatedInDolibarr',
-			'BANKRECORD_MODIFY'   => 'BankRecordModifiedInDolibarr',
-			'BANKRECORD_VALIDATE' => 'BankRecordValidatedInDolibarr',
-			'BANKRECORD_REOPEN'   => 'BankRecordReopenedInDolibarr',
-			'BANKRECORD_DELETE'   => 'BankRecordDeletedInDolibarr',
-			'BANKRECORD_AUTOLINK' => 'BankRecordAutoLinkInDolibarr',
-		);
-
-		if (!isset($labelKeys[$action])) {
+		// ActionsAuto skips *_MODIFY when object status is draft (0); handle that case here if enabled
+		if ($action !== 'EZCOMPTA_BANKRECORD_MODIFY' || !empty($object->status)) {
 			return 0;
 		}
 
-		$langs->loadLangs(array('agenda', 'other', 'ezcompta@ezcompta'));
+		if (!getDolGlobalString('MAIN_AGENDA_ACTIONAUTO_'.$action)) {
+			return 0;
+		}
+
+		if (empty($object->actionmsg2) || empty($object->actionmsg)) {
+			$object->prepareActionMessage($action);
+		}
+
 		dol_syslog("Trigger '".$this->name."' for action '".$action."' launched by ".__FILE__.". id=".$object->id);
-
-		$ref = !empty($object->newref) ? $object->newref : $object->ref;
-		$label = $langs->transnoentities($labelKeys[$action], $ref);
-
-		$note = $label;
-		if (!empty($object->dt_from) && !empty($object->dt_to)) {
-			$note .= "\n".$langs->transnoentities('Period').': '.dol_print_date($object->dt_from, 'day').' - '.dol_print_date($object->dt_to, 'day');
-		}
-		if (!empty($object->context['actionmsg'])) {
-			$note .= "\n".$object->context['actionmsg'];
-		}
 
 		require_once DOL_DOCUMENT_ROOT.'/comm/action/class/actioncomm.class.php';
 		$now = dol_now();
@@ -98,8 +89,8 @@ class InterfaceEzComptaTriggers extends DolibarrTriggers
 		$actioncomm->fk_element = (int) $object->id;
 		$actioncomm->type_code = 'AC_OTH_AUTO';
 		$actioncomm->code = 'AC_'.$action;
-		$actioncomm->label = $label;
-		$actioncomm->note_private = $note;
+		$actioncomm->label = $object->actionmsg2;
+		$actioncomm->note_private = $object->actionmsg;
 		$actioncomm->datep = $now;
 		$actioncomm->datef = $now;
 		$actioncomm->durationp = 0;
@@ -114,6 +105,7 @@ class InterfaceEzComptaTriggers extends DolibarrTriggers
 			return -1;
 		}
 
+		unset($object->actionmsg, $object->actionmsg2);
 		return 1;
 	}
 }

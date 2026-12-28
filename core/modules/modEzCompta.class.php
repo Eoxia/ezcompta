@@ -128,8 +128,17 @@ class ModEzCompta extends DolibarrModules
 
         // Constants
         // List of particular constants to add when module is enabled (key, 'chaine', value, desc, visible, 'current' or 'allentities', deleteonunactive)
-        // Example:
-        $this->const=array();
+        $r = 0;
+        $this->const = array(
+            $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_CREATE', 'chaine', '1', '', 0, 'current', 0),
+            $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_MODIFY', 'chaine', '1', '', 0, 'current', 0),
+            $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_VALIDATE', 'chaine', '1', '', 0, 'current', 0),
+            $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_REOPEN', 'chaine', '1', '', 0, 'current', 0),
+            $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_DELETE', 'chaine', '1', '', 0, 'current', 0),
+            $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_ADDLINE', 'chaine', '1', '', 0, 'current', 0),
+            $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_DELETELINE', 'chaine', '1', '', 0, 'current', 0),
+            $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_AUTOLINK', 'chaine', '1', '', 0, 'current', 0),
+        );
 
         // Array to add new pages in new tabs
         // Example: $this->tabs = array(
@@ -385,7 +394,22 @@ class ModEzCompta extends DolibarrModules
 
         $this->_load_tables('/ezcompta/sql/');
 
+        $actionTriggers = array(
+            array('EZCOMPTA_BANKRECORD_CREATE',     "Création d'un relevé bancaire (EzCompta)",                'Executed when a bank statement is created in EzCompta',        43635401),
+            array('EZCOMPTA_BANKRECORD_MODIFY',     "Modification d'un relevé bancaire (EzCompta)",            'Executed when a bank statement is updated in EzCompta',        43635402),
+            array('EZCOMPTA_BANKRECORD_VALIDATE',   "Validation d'un relevé bancaire (EzCompta)",              'Executed when a bank statement is validated in EzCompta',      43635403),
+            array('EZCOMPTA_BANKRECORD_REOPEN',     "Réouverture d'un relevé bancaire (EzCompta)",             'Executed when a bank statement is reopened in EzCompta',       43635404),
+            array('EZCOMPTA_BANKRECORD_DELETE',     "Suppression d'un relevé bancaire (EzCompta)",             'Executed when a bank statement is deleted in EzCompta',        43635405),
+            array('EZCOMPTA_BANKRECORD_ADDLINE',    "Ajout d'une ligne de relevé bancaire (EzCompta)",         'Executed when a line is added to a bank statement',            43635406),
+            array('EZCOMPTA_BANKRECORD_DELETELINE', "Suppression d'une ligne de relevé bancaire (EzCompta)",   'Executed when a line is deleted/detached from a statement',    43635407),
+            array('EZCOMPTA_BANKRECORD_AUTOLINK',   "Rattachement des lignes importées au relevé (EzCompta)",  'Executed when imported lines are linked to a bank statement',  43635408),
+        );
+
         $sql = array();
+        foreach ($actionTriggers as $trig) {
+            $sql[] = "INSERT IGNORE INTO ".MAIN_DB_PREFIX."c_action_trigger (code, label, description, elementtype, rang)"
+                ." VALUES ('".$this->db->escape($trig[0])."', '".$this->db->escape($trig[1])."', '".$this->db->escape($trig[2])."', 'bankrecord@ezcompta', ".((int) $trig[3]).")";
+        }
         return $this->_init($sql, $options);
     }
 
