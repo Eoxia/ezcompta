@@ -335,7 +335,6 @@ function ezcomptaRenderMonthlyMatrix($db, $langs, $reconcilable_accounts, $fisca
 
 	// 1. Fetch BankRecords for all reconcilable accounts over the fiscal year
 	$matrix_records = array();
-	$statement_ids = array();
 	$sql_rec = "SELECT rowid, ref, fk_bank, dt_from, dt_to, opening_balance, closing_balance, nb_operations, status,";
 	$sql_rec .= " DATE_FORMAT(dt_to, '%Y-%m') as ym";
 	$sql_rec .= " FROM ".MAIN_DB_PREFIX."bank_record";
@@ -347,28 +346,23 @@ function ezcomptaRenderMonthlyMatrix($db, $langs, $reconcilable_accounts, $fisca
 		while ($obj_r = $db->fetch_object($res_rec)) {
 			$fk_b = (int) $obj_r->fk_bank;
 			$matrix_records[$fk_b][$obj_r->ym] = $obj_r;
-			$statement_ids[] = (int) $obj_r->rowid;
 		}
 		$db->free($res_rec);
 	}
 
-	// 2. Compute line counts and net movement sums per BankRecord
+	// 2. Compute line stats per BankRecord using BankRecord::getCalculatedStats() (single source of truth)
 	$line_stats = array();
-	if (!empty($statement_ids)) {
-		$sql_lines = "SELECT fk_bank_record_statement, COUNT(rowid) as nb_lines, COALESCE(SUM(amount), 0) as sum_amount";
-		$sql_lines .= " FROM ".MAIN_DB_PREFIX."bank_import";
-		$sql_lines .= " WHERE deleted_date IS NULL";
-		$sql_lines .= " AND fk_bank_record_statement IN (".implode(',', $statement_ids).")";
-		$sql_lines .= " GROUP BY fk_bank_record_statement";
-		$res_lines = $db->query($sql_lines);
-		if ($res_lines) {
-			while ($obj_l = $db->fetch_object($res_lines)) {
-				$line_stats[(int) $obj_l->fk_bank_record_statement] = array(
-					'nb_lines'   => (int) $obj_l->nb_lines,
-					'sum_amount' => (float) $obj_l->sum_amount,
-				);
-			}
-			$db->free($res_lines);
+	foreach ($matrix_records as $fk_b => $months_map) {
+		foreach ($months_map as $ym_key => $obj_r) {
+			$rec_calc = new BankRecord($db);
+			$rec_calc->id = (int) $obj_r->rowid;
+			$rec_calc->opening_balance = $obj_r->opening_balance !== null ? (float) $obj_r->opening_balance : null;
+			$rec_calc->closing_balance = $obj_r->closing_balance !== null ? (float) $obj_r->closing_balance : null;
+			$rec_stats = $rec_calc->getCalculatedStats();
+			$line_stats[(int) $obj_r->rowid] = array(
+				'nb_lines' => (int) $rec_stats['nb_operations'],
+				'gap'      => ($rec_calc->opening_balance !== null && $rec_calc->closing_balance !== null) ? (float) $rec_stats['gap'] : null,
+			);
 		}
 	}
 
@@ -474,10 +468,9 @@ function ezcomptaRenderMonthlyMatrix($db, $langs, $reconcilable_accounts, $fisca
 			print '<td>';
 			if (isset($matrix_records[$acc_id][$ym])) {
 				$rec = $matrix_records[$acc_id][$ym];
-				$st = isset($line_stats[(int) $rec->rowid]) ? $line_stats[(int) $rec->rowid] : array('nb_lines' => 0, 'sum_amount' => 0.0);
+				$st = isset($line_stats[(int) $rec->rowid]) ? $line_stats[(int) $rec->rowid] : array('nb_lines' => 0, 'gap' => null);
 				$nb_lines = $st['nb_lines'];
-				$calc_end = ($rec->opening_balance !== null ? (float) $rec->opening_balance : 0.0) + $st['sum_amount'];
-				$gap = ($rec->closing_balance !== null) ? round((float) $rec->closing_balance - $calc_end, 2) : null;
+				$gap = $st['gap'];
 				$has_gap = ($gap !== null && abs($gap) >= 0.001);
 				$ops_mismatch = (!empty($rec->nb_operations) && (int) $rec->nb_operations > 0 && $nb_lines != (int) $rec->nb_operations);
 				$is_valid = ((int) $rec->status === BankRecord::STATUS_VALIDATED || (int) $rec->status === BankRecord::STATUS_RECONCILED);
