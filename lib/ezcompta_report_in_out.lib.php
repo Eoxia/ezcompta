@@ -259,12 +259,12 @@ function ezcomptaGetInOutSourceIndicator($db, $bankaccounts, $datestart, $dateen
 		$db->free($resql);
 	}
 
-	// How many statement lines are already reconciled with a Dolibarr entry
-	$sql = "SELECT COUNT(DISTINCT l.fk_bank_import) as nb";
-	$sql .= " FROM ".$db->prefix()."bank_record_link as l";
-	$sql .= " INNER JOIN ".$db->prefix()."bank_import as b ON b.rowid = l.fk_bank_import";
+	// How many statement lines are already reconciled with a Dolibarr entry or official statement
+	$sql = "SELECT COUNT(DISTINCT b.rowid) as nb";
+	$sql .= " FROM ".$db->prefix()."bank_import as b";
 	$sql .= " INNER JOIN ".$db->prefix()."bank_account as ba ON ba.rowid = b.id_account";
 	$sql .= " WHERE b.bdate IS NOT NULL";
+	$sql .= " AND (b.fk_bank IS NOT NULL OR b.fk_bank_record_statement IS NOT NULL OR EXISTS (SELECT 1 FROM ".$db->prefix()."bank_url as bu WHERE bu.type = 'bank_import' AND bu.url_id = b.rowid))";
 	$sql .= ezcomptaInOutSqlFilter($db, $bankaccounts, $datestart, $dateend, $includeexcluded);
 	$resql = $db->query($sql);
 	if ($resql) {

@@ -51,7 +51,7 @@ class BankRecord extends CommonObject
 	/**
 	 * @var string Name of table without prefix where lines are stored.
 	 */
-	public $table_element_line = 'bank_record_det';
+	public $table_element_line = 'bank_import';
 
 	/**
 	 * @var string Class name of line object.
@@ -61,15 +61,36 @@ class BankRecord extends CommonObject
 	/**
 	 * @var string Foreign key in lines table pointing to parent object.
 	 */
-	public $fk_element = 'fk_bank_record';
+	public $fk_element = 'fk_bank_record_statement';
 
 	/**
 	 * @var string String with name of icon for bankrecord.
 	 */
 	public $picto = 'fa-file-invoice-dollar';
 
+	/**
+	 * @var int 1 = entity is managed
+	 */
+	public $ismultientitymanaged = 1;
+
+	/**
+	 * @var int 1 when object is initialized as specimen
+	 */
+	public $specimen = 0;
+
+	/**
+	 * @var array<string,array{type:string,label?:string,enabled?:string|int,position?:int,notnull?:int,visible?:int}> Minimal field descriptors required by Dolibarr ActionComm/show_actions_done
+	 */
+	public $fields = array(
+		'rowid'   => array('type' => 'integer', 'label' => 'TechnicalID', 'enabled' => 1, 'position' => 1, 'notnull' => 1, 'visible' => 0),
+		'ref'     => array('type' => 'varchar(128)', 'label' => 'Ref', 'enabled' => 1, 'position' => 10, 'notnull' => 1, 'visible' => 1),
+		'fk_bank' => array('type' => 'integer', 'label' => 'BankAccount', 'enabled' => 1, 'position' => 20, 'notnull' => 1, 'visible' => 1),
+		'status'  => array('type' => 'integer', 'label' => 'Status', 'enabled' => 1, 'position' => 100, 'notnull' => 1, 'visible' => 1),
+	);
+
 	const STATUS_DRAFT = 0;
 	const STATUS_VALIDATED = 1;
+	const STATUS_RECONCILED = 2;
 	const STATUS_CANCELED = 9;
 
 	/**
@@ -133,7 +154,7 @@ class BankRecord extends CommonObject
 	public $nb_operations;
 
 	/**
-	 * @var int Status (0=Draft/In progress, 1=Validated, 9=Canceled)
+	 * @var int Status (0=Draft/In progress, 1=Validated, 2=Reconciled, 9=Canceled)
 	 */
 	public $status;
 
@@ -193,7 +214,7 @@ class BankRecord extends CommonObject
 	public $date_valid;
 
 	/**
-	 * @var array<BankRecordLine|CommonObject|stdClass> Lines of statement
+	 * @var array<BankRecordLine> Lines of statement
 	 */
 	public $lines = array();
 
@@ -209,6 +230,73 @@ class BankRecord extends CommonObject
 		$this->db = $db;
 		$this->status = self::STATUS_DRAFT;
 		$this->entity = (!empty($conf->entity) ? (int) $conf->entity : 1);
+	}
+
+	/**
+	 * Initialize specimen object for numbering preview
+	 *
+	 * @return int 1
+	 */
+	public function initAsSpecimen()
+	{
+		$this->id = 0;
+		$this->ref = 'SPECIMEN';
+		$this->specimen = 1;
+		$this->entity = 1;
+		$this->fk_bank = 1;
+		$this->dt_from = dol_now() - 30 * 86400;
+		$this->dt_to = dol_now();
+		$this->date_creation = dol_now();
+		$this->datec = dol_now();
+		$this->opening_balance = 1000.0;
+		$this->closing_balance = 1500.0;
+		$this->total_debit = 500.0;
+		$this->total_credit = 1000.0;
+		$this->nb_operations = 5;
+		$this->status = self::STATUS_DRAFT;
+		return 1;
+	}
+
+	/**
+	 * Return next reference for bank record
+	 *
+	 * @return string|int Next reference string, or -1 on error
+	 */
+	public function getNextNumRef()
+	{
+		global $langs;
+		$langs->load("ezcompta@ezcompta");
+
+		$addon = getDolGlobalString('EZCOMPTA_BANKSTATEMENT_ADDON', 'mod_bankstatement_bankomatik');
+		if ($addon == 'mod_bankstatement_standard') {
+			$addon = 'mod_bankstatement_bankomatik';
+		} elseif ($addon == 'mod_bankstatement_free') {
+			$addon = 'mod_bankstatement_bankanarchie';
+		} elseif ($addon == 'mod_bankstatement_advanced') {
+			$addon = 'mod_bankstatement_bankalchimiste';
+		}
+
+		$file = $addon.'.php';
+		$classname = $addon;
+
+		$res = dol_include_once('/ezcompta/core/modules/ezcompta/'.$file);
+		if ($res <= 0) {
+			$res = dol_include_once('/core/modules/ezcompta/'.$file);
+		}
+
+		if (class_exists($classname)) {
+			$obj = new $classname($this->db);
+			$numref = $obj->getNextValue($this);
+			if ($numref !== -1 && $numref !== false) {
+				return $numref;
+			} else {
+				$this->error = $obj->error;
+				return -1;
+			}
+		} else {
+			$this->error = "Numbering module '".$addon."' not found";
+			return -1;
+		}
 	}
 
 	/**
@@ -229,6 +317,16 @@ class BankRecord extends CommonObject
 		$this->fk_user_author = $user->id;
 		if (empty($this->entity)) {
 			$this->entity = (!empty($conf->entity) ? (int) $conf->entity : 1);
+		}
+
+		if (empty($this->ref)) {
+			$addon = getDolGlobalString('EZCOMPTA_BANKSTATEMENT_ADDON', 'mod_bankstatement_bankomatik');
+			if ($addon != 'mod_bankstatement_bankanarchie' && $addon != 'mod_bankstatement_free') {
+				$numref = $this->getNextNumRef();
+				if ($numref !== -1 && !empty($numref)) {
+					$this->ref = (string) $numref;
+				}
+			}
 		}
 
 		if (!empty($this->note) && empty($this->note_private)) {
@@ -274,6 +372,15 @@ class BankRecord extends CommonObject
 			$this->id = $this->db->last_insert_id(MAIN_DB_PREFIX.$this->table_element);
 			$this->rowid = $this->id;
 
+			if (!$notrigger) {
+				$result = $this->call_trigger('BANKRECORD_CREATE', $user);
+				if ($result < 0) {
+					$error++;
+				}
+			}
+		}
+
+		if (!$error) {
 			$this->db->commit();
 			return $this->id;
 		} else {
@@ -373,6 +480,8 @@ class BankRecord extends CommonObject
 		$sql .= "nb_operations = ".($this->nb_operations !== null && $this->nb_operations !== '' ? ((int) $this->nb_operations) : "NULL").", ";
 		$sql .= "status = ".((int) $this->status).", ";
 		$sql .= "fk_user_modif = ".((int) $this->fk_user_modif).", ";
+		$sql .= "date_valid = ".(!empty($this->date_valid) ? "'".$this->db->idate($this->date_valid)."'" : "NULL").", ";
+		$sql .= "fk_user_valid = ".(!empty($this->fk_user_valid) ? ((int) $this->fk_user_valid) : "NULL").", ";
 		$sql .= "note = ".(!empty($this->note_private) ? "'".$this->db->escape($this->note_private)."'" : "NULL").", ";
 		$sql .= "note_private = ".(!empty($this->note_private) ? "'".$this->db->escape($this->note_private)."'" : "NULL").", ";
 		$sql .= "note_public = ".(!empty($this->note_public) ? "'".$this->db->escape($this->note_public)."'" : "NULL").", ";
@@ -384,6 +493,12 @@ class BankRecord extends CommonObject
 		dol_syslog(__METHOD__, LOG_DEBUG);
 		$resql = $this->db->query($sql);
 		if ($resql) {
+			if (!$notrigger) {
+				$result = $this->call_trigger('BANKRECORD_MODIFY', $user);
+				if ($result < 0) {
+					return -1;
+				}
+			}
 			return 1;
 		} else {
 			$this->error = $this->db->lasterror();
@@ -392,7 +507,7 @@ class BankRecord extends CommonObject
 	}
 
 	/**
-	 * Delete bank record and its lines
+	 * Delete bank record and detach or remove its exclusive lines in llx_bank_import
 	 *
 	 * @param  User $user      User that deletes
 	 * @param  int  $notrigger 0=launch triggers, 1=disable
@@ -402,28 +517,51 @@ class BankRecord extends CommonObject
 	{
 		$this->db->begin();
 
-		// Delete native lines first
-		$sql = "DELETE FROM ".MAIN_DB_PREFIX."bank_record_det WHERE fk_bank_record = ".((int) $this->id);
-		$this->db->query($sql);
+		$id = (int) $this->id;
+		$error = 0;
 
-		// Delete legacy links
-		$sql = "DELETE FROM ".MAIN_DB_PREFIX."bank_record_link WHERE fk_bank_record = ".((int) $this->id);
-		$this->db->query($sql);
+		if (!$notrigger) {
+			$result = $this->call_trigger('BANKRECORD_DELETE', $user);
+			if ($result < 0) {
+				$error++;
+			}
+		}
 
-		$sql = "DELETE FROM ".MAIN_DB_PREFIX.$this->table_element." WHERE rowid = ".((int) $this->id);
-		$resql = $this->db->query($sql);
-		if ($resql) {
+		if (!$error) {
+			// Remove lines entered exclusively for this official statement (no imported source)
+			$sql = "DELETE FROM ".MAIN_DB_PREFIX."bank_import WHERE fk_bank_record_statement = ".$id." AND fk_bank_record_import IS NULL";
+			$this->db->query($sql);
+
+			// Remove un-reconciled lines imported exclusively for this import record
+			$sql = "DELETE FROM ".MAIN_DB_PREFIX."bank_import WHERE fk_bank_record_import = ".$id." AND fk_bank_record_statement IS NULL";
+			$this->db->query($sql);
+
+			// Detach lines that still belong to another record
+			$sql = "UPDATE ".MAIN_DB_PREFIX."bank_import SET fk_bank_record_statement = NULL WHERE fk_bank_record_statement = ".$id;
+			$this->db->query($sql);
+
+			$sql = "UPDATE ".MAIN_DB_PREFIX."bank_import SET fk_bank_record_import = NULL WHERE fk_bank_record_import = ".$id;
+			$this->db->query($sql);
+
+			$sql = "DELETE FROM ".MAIN_DB_PREFIX.$this->table_element." WHERE rowid = ".$id;
+			$resql = $this->db->query($sql);
+			if (!$resql) {
+				$this->error = $this->db->lasterror();
+				$error++;
+			}
+		}
+
+		if (!$error) {
 			$this->db->commit();
 			return 1;
 		} else {
-			$this->error = $this->db->lasterror();
 			$this->db->rollback();
 			return -1;
 		}
 	}
 
 	/**
-	 * Link an imported line from llx_bank_import to this record (legacy compatibility)
+	 * Link an imported line from llx_bank_import to this statement
 	 *
 	 * @param  int $import_id ID of llx_bank_import row
 	 * @return int            Return integer <0 if KO, >0 if OK
@@ -434,8 +572,9 @@ class BankRecord extends CommonObject
 			return -1;
 		}
 
-		$sql = "INSERT IGNORE INTO ".MAIN_DB_PREFIX."bank_record_link (fk_bank_record, fk_bank_import) VALUES (";
-		$sql .= ((int) $this->id).", ".((int) $import_id).")";
+		$sql = "UPDATE ".MAIN_DB_PREFIX."bank_import ";
+		$sql .= "SET fk_bank_record_statement = ".((int) $this->id)." ";
+		$sql .= "WHERE rowid = ".((int) $import_id);
 
 		$resql = $this->db->query($sql);
 		return $resql ? 1 : -1;
@@ -452,16 +591,16 @@ class BankRecord extends CommonObject
 			return -1;
 		}
 
-		$date_start = $this->db->idate($this->dt_from);
-		$date_end = $this->db->idate($this->dt_to);
+		$date_start = dol_print_date($this->dt_from, '%Y-%m-%d');
+		$date_end = dol_print_date($this->dt_to, '%Y-%m-%d');
 
-		$sql = "INSERT IGNORE INTO ".MAIN_DB_PREFIX."bank_record_link (fk_bank_record, fk_bank_import) ";
-		$sql .= "SELECT ".((int) $this->id).", bi.rowid ";
-		$sql .= "FROM ".MAIN_DB_PREFIX."bank_import as bi ";
-		$sql .= "WHERE bi.id_account = ".((int) $this->fk_bank)." ";
-		$sql .= "AND bi.bdate >= '".$this->db->escape($date_start)." 00:00:00' ";
-		$sql .= "AND bi.bdate <= '".$this->db->escape($date_end)." 23:59:59' ";
-		$sql .= "AND bi.deleted_date IS NULL";
+		$sql = "UPDATE ".MAIN_DB_PREFIX."bank_import ";
+		$sql .= "SET fk_bank_record_statement = ".((int) $this->id)." ";
+		$sql .= "WHERE id_account = ".((int) $this->fk_bank)." ";
+		$sql .= "AND bdate >= '".$this->db->escape($date_start)."' ";
+		$sql .= "AND bdate <= '".$this->db->escape($date_end)."' ";
+		$sql .= "AND deleted_date IS NULL ";
+		$sql .= "AND fk_bank_record_statement IS NULL";
 
 		$resql = $this->db->query($sql);
 		if ($resql) {
@@ -473,9 +612,9 @@ class BankRecord extends CommonObject
 	}
 
 	/**
-	 * Fetch lines linked to this statement (from llx_bank_record_det or legacy llx_bank_import)
+	 * Fetch lines linked to this statement from llx_bank_import
 	 *
-	 * @return array<BankRecordLine|CommonObject|stdClass> Array of lines
+	 * @return array<BankRecordLine> Array of lines
 	 */
 	public function fetch_lines()
 	{
@@ -485,61 +624,27 @@ class BankRecord extends CommonObject
 			return $this->lines;
 		}
 
-		// 1. Try native llx_bank_record_det first
-		$sql = "SELECT d.* ";
-		$sql .= "FROM ".MAIN_DB_PREFIX."bank_record_det as d ";
-		$sql .= "WHERE d.fk_bank_record = ".((int) $this->id)." ";
-		$sql .= "ORDER BY d.bdate ASC, d.rowid ASC";
-
-		$resql = $this->db->query($sql);
-		if ($resql) {
-			if ($this->db->num_rows($resql) > 0) {
-				while ($obj = $this->db->fetch_object($resql)) {
-					$line = new BankRecordLine($this->db);
-					$line->id = (int) $obj->rowid;
-					$line->rowid = (int) $obj->rowid;
-					$line->fk_bank_record = (int) $obj->fk_bank_record;
-					$line->bdate = $this->db->jdate($obj->bdate);
-					$line->vdate = $this->db->jdate($obj->vdate);
-					$line->amount = (float) $obj->amount;
-					$line->currency_code = $obj->currency_code;
-					$line->charges_amount = (float) $obj->charges_amount;
-					$line->end_to_end_id = $obj->end_to_end_id;
-					$line->acct_svcr_ref = $obj->acct_svcr_ref;
-					$line->mandate_id = $obj->mandate_id;
-					$line->check_number = $obj->check_number;
-					$line->counterparty_name = $obj->counterparty_name;
-					$line->counterparty_iban = $obj->counterparty_iban;
-					$line->counterparty_bic = $obj->counterparty_bic;
-					$line->label = $obj->label;
-					$line->remittance_unstructured = $obj->remittance_unstructured;
-					$line->remittance_structured = $obj->remittance_structured;
-					$line->bank_tx_code = $obj->bank_tx_code;
-					$line->proprietary_code = $obj->proprietary_code;
-					$line->fk_soc = !empty($obj->fk_soc) ? (int) $obj->fk_soc : null;
-					$line->fk_bank = !empty($obj->fk_bank) ? (int) $obj->fk_bank : null;
-					$line->status = (int) $obj->status;
-					$line->datas = $obj->datas;
-					$line->import_key = $obj->import_key;
-					$this->lines[] = $line;
-				}
-				$this->db->free($resql);
-				return $this->lines;
-			}
-			$this->db->free($resql);
-		}
-
-		// 2. Fallback to legacy llx_bank_import via link table
-		$sql = "SELECT bi.* ";
-		$sql .= "FROM ".MAIN_DB_PREFIX."bank_import as bi ";
-		$sql .= "INNER JOIN ".MAIN_DB_PREFIX."bank_record_link as brl ON brl.fk_bank_import = bi.rowid ";
-		$sql .= "WHERE brl.fk_bank_record = ".((int) $this->id)." ";
-		$sql .= "ORDER BY bi.bdate ASC, bi.rowid ASC";
+		$id = (int) $this->id;
+		$sql = "SELECT rowid, fk_bank_record_import, fk_bank_record_statement, id_account, fitid, record_type, label, ";
+		$sql .= "record_type_origin, label_origin, comment, note, ";
+		$sql .= "end_to_end_id, acct_svcr_ref, mandate_id, check_number, ";
+		$sql .= "counterparty_name, counterparty_iban, counterparty_bic, ";
+		$sql .= "remittance_structured, bank_tx_code, proprietary_code, ";
+		$sql .= "bdate, vdate, date_scraped, original_amount, original_currency, ";
+		$sql .= "amount_debit, amount_credit, balance, charges_amount, ";
+		$sql .= "deleted_date, fk_duplicate_of, fk_soc, fk_bank, status, ";
+		$sql .= "datec, tms, fk_user_author, fk_user_modif, import_key, datas ";
+		$sql .= "FROM ".MAIN_DB_PREFIX."bank_import ";
+		$sql .= "WHERE (fk_bank_record_statement = ".$id." OR fk_bank_record_import = ".$id.") ";
+		$sql .= "AND deleted_date IS NULL ";
+		$sql .= "ORDER BY bdate ASC, rowid ASC";
 
 		$resql = $this->db->query($sql);
 		if ($resql) {
 			while ($obj = $this->db->fetch_object($resql)) {
-				$this->lines[] = $obj;
+				$line = new BankRecordLine($this->db);
+				$line->hydrateFromObject($obj);
+				$this->lines[] = $line;
 			}
 			$this->db->free($resql);
 		}
@@ -548,8 +653,27 @@ class BankRecord extends CommonObject
 	}
 
 	/**
-	 * Calculate dynamic stats on-the-fly from statement transactions.
-	 * Checks llx_bank_record_det first, then falls back to llx_bank_import.
+	 * Alias of fetch_lines()
+	 *
+	 * @return array<BankRecordLine> Array of lines
+	 */
+	public function fetchLines()
+	{
+		return $this->fetch_lines();
+	}
+
+	/**
+	 * Alias of fetch_lines()
+	 *
+	 * @return array<BankRecordLine> Array of lines
+	 */
+	public function fetchAllLines()
+	{
+		return $this->fetch_lines();
+	}
+
+	/**
+	 * Calculate dynamic stats on-the-fly from statement transactions in llx_bank_import.
 	 *
 	 * @return array<string, float|int> Array with calculated_debit, calculated_credit, nb_operations, calculated_end_balance, gap
 	 */
@@ -557,6 +681,8 @@ class BankRecord extends CommonObject
 	{
 		$stats = array(
 			'nb_operations' => 0,
+			'nb_reconciled' => 0,
+			'remaining_amount' => 0.0,
 			'calculated_debit' => 0.0,
 			'calculated_credit' => 0.0,
 			'calculated_end_balance' => 0.0,
@@ -567,59 +693,121 @@ class BankRecord extends CommonObject
 			return $stats;
 		}
 
-		// 1. Try native llx_bank_record_det first
-		$sql = "SELECT COUNT(rowid) as nb, ";
-		$sql .= "SUM(CASE WHEN amount < 0 THEN ABS(amount) ELSE 0 END) as debit, ";
-		$sql .= "SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) as credit ";
-		$sql .= "FROM ".MAIN_DB_PREFIX."bank_record_det ";
-		$sql .= "WHERE fk_bank_record = ".((int) $this->id);
+		$id = (int) $this->id;
+		$sql = "SELECT COUNT(rowid) as nb, SUM(ABS(amount_debit)) as debit, SUM(ABS(amount_credit)) as credit, ";
+		$sql .= "SUM(CASE WHEN status = 1 OR (fk_bank IS NOT NULL AND fk_bank > 0) THEN 1 ELSE 0 END) as nb_reconciled, ";
+		$sql .= "SUM(CASE WHEN status != 1 AND (fk_bank IS NULL OR fk_bank <= 0) THEN (ABS(amount_debit) + ABS(amount_credit)) ELSE 0 END) as remaining_amount ";
+		$sql .= "FROM ".MAIN_DB_PREFIX."bank_import ";
+		$sql .= "WHERE (fk_bank_record_statement = ".$id." OR fk_bank_record_import = ".$id.") ";
+		$sql .= "AND deleted_date IS NULL";
 
 		$resql = $this->db->query($sql);
-		if ($resql && ($obj = $this->db->fetch_object($resql)) && !empty($obj->nb)) {
-			$stats['nb_operations'] = (int) $obj->nb;
-			$stats['calculated_debit'] = (float) $obj->debit;
-			$stats['calculated_credit'] = (float) $obj->credit;
-			$stats['total_debit'] = (float) $obj->debit;
-			$stats['total_credit'] = (float) $obj->credit;
-
-			if ($this->opening_balance !== null) {
-				$stats['calculated_end_balance'] = (float) ($this->opening_balance + $stats['calculated_credit'] - $stats['calculated_debit']);
-				if ($this->closing_balance !== null) {
-					$stats['gap'] = (float) round($this->closing_balance - $stats['calculated_end_balance'], 2);
-				}
-			}
-			$this->db->free($resql);
-			return $stats;
-		}
 		if ($resql) {
-			$this->db->free($resql);
-		}
+			$obj = $this->db->fetch_object($resql);
+			if ($obj) {
+				$stats['nb_operations'] = (int) $obj->nb;
+				$stats['nb_reconciled'] = (int) $obj->nb_reconciled;
+				$stats['remaining_amount'] = (float) $obj->remaining_amount;
+				$stats['calculated_debit'] = (float) $obj->debit;
+				$stats['calculated_credit'] = (float) $obj->credit;
+				$stats['total_debit'] = (float) $obj->debit;
+				$stats['total_credit'] = (float) $obj->credit;
 
-		// 2. Fallback to legacy llx_bank_import
-		$sql = "SELECT COUNT(bi.rowid) as nb, SUM(ABS(bi.amount_debit)) as debit, SUM(ABS(bi.amount_credit)) as credit ";
-		$sql .= "FROM ".MAIN_DB_PREFIX."bank_import as bi ";
-		$sql .= "INNER JOIN ".MAIN_DB_PREFIX."bank_record_link as brl ON brl.fk_bank_import = bi.rowid ";
-		$sql .= "WHERE brl.fk_bank_record = ".((int) $this->id)." ";
-		$sql .= "AND bi.deleted_date IS NULL";
-
-		$resql = $this->db->query($sql);
-		if ($resql && ($obj = $this->db->fetch_object($resql))) {
-			$stats['nb_operations'] = (int) $obj->nb;
-			$stats['calculated_debit'] = (float) $obj->debit;
-			$stats['calculated_credit'] = (float) $obj->credit;
-			$stats['total_debit'] = (float) $obj->debit;
-			$stats['total_credit'] = (float) $obj->credit;
-
-			if ($this->opening_balance !== null) {
-				$stats['calculated_end_balance'] = (float) ($this->opening_balance + $stats['calculated_credit'] - $stats['calculated_debit']);
-				if ($this->closing_balance !== null) {
-					$stats['gap'] = (float) round($this->closing_balance - $stats['calculated_end_balance'], 2);
+				if ($this->opening_balance !== null) {
+					$stats['calculated_end_balance'] = (float) ($this->opening_balance + $stats['calculated_credit'] - $stats['calculated_debit']);
+					if ($this->closing_balance !== null) {
+						$stats['gap'] = (float) round($this->closing_balance - $stats['calculated_end_balance'], 2);
+					}
 				}
 			}
 			$this->db->free($resql);
 		}
 
 		return $stats;
+	}
+
+	/**
+	 * Fetch an adjacent statement ('prev' or 'next') on the same bank account
+	 *
+	 * @param  string $direction 'prev' or 'next'
+	 * @return BankRecord|null   Adjacent BankRecord or null if none
+	 */
+	protected function fetchAdjacentStatement($direction)
+	{
+		if (empty($this->fk_bank)) {
+			return null;
+		}
+		$ref_date = ($direction === 'prev') ? $this->dt_from : $this->dt_to;
+		if (empty($ref_date)) {
+			return null;
+		}
+
+		$sql = "SELECT rowid FROM ".MAIN_DB_PREFIX.$this->table_element." ";
+		$sql .= "WHERE fk_bank = ".((int) $this->fk_bank)." ";
+		if (!empty($this->id)) {
+			$sql .= "AND rowid != ".((int) $this->id)." ";
+		}
+		if ($direction === 'prev') {
+			$sql .= "AND dt_to < '".dol_print_date($ref_date, '%Y-%m-%d')."' ";
+			$sql .= "ORDER BY dt_to DESC, rowid DESC LIMIT 1";
+		} else {
+			$sql .= "AND dt_from > '".dol_print_date($ref_date, '%Y-%m-%d')."' ";
+			$sql .= "ORDER BY dt_from ASC, rowid ASC LIMIT 1";
+		}
+
+		$resql = $this->db->query($sql);
+		if ($resql) {
+			$obj = $this->db->fetch_object($resql);
+			$this->db->free($resql);
+			if ($obj && !empty($obj->rowid)) {
+				$adj = new BankRecord($this->db);
+				if ($adj->fetch((int) $obj->rowid) > 0) {
+					return $adj;
+				}
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Fetch the immediate previous statement on the same bank account
+	 *
+	 * @return BankRecord|null Previous BankRecord or null if none
+	 */
+	public function fetchPreviousStatement()
+	{
+		return $this->fetchAdjacentStatement('prev');
+	}
+
+	/**
+	 * Fetch the immediate next statement on the same bank account
+	 *
+	 * @return BankRecord|null Next BankRecord or null if none
+	 */
+	public function fetchNextStatement()
+	{
+		return $this->fetchAdjacentStatement('next');
+	}
+
+	/**
+	 * Sync $this->last_main_doc with PDF files stored in $upload_dir
+	 *
+	 * @param  string $upload_dir Directory path for statement documents
+	 * @param  User   $user       User performing the update
+	 * @return void
+	 */
+	public function syncLastMainDoc($upload_dir, User $user)
+	{
+		if (empty($this->id) || empty($upload_dir)) {
+			return;
+		}
+		$pdf_files = is_dir($upload_dir) ? glob($upload_dir.'/*.pdf') : array();
+		$new_main_doc = !empty($pdf_files) ? $this->fk_bank.'/statement/'.$this->id.'/'.basename((string) end($pdf_files)) : null;
+		if ($this->last_main_doc !== $new_main_doc) {
+			$this->last_main_doc = $new_main_doc;
+			$this->update($user);
+		}
 	}
 
 	/**
@@ -632,12 +820,377 @@ class BankRecord extends CommonObject
 	{
 		global $langs;
 
-		if ($this->status == self::STATUS_VALIDATED) {
+		if ($this->status == self::STATUS_RECONCILED) {
+			return '<span class="badge badge-status6 badge-status">'.$langs->trans("Reconciled").'</span>';
+		} elseif ($this->status == self::STATUS_VALIDATED) {
 			return '<span class="badge badge-status4 badge-status">'.$langs->trans("Validated").'</span>';
 		} elseif ($this->status == self::STATUS_CANCELED) {
 			return '<span class="badge badge-status5 badge-status">'.$langs->trans("Canceled").'</span>';
 		} else {
 			return '<span class="badge badge-status1 badge-status">'.$langs->trans("Draft").'</span>';
 		}
+	}
+
+	/**
+	 * Validate bank record
+	 *
+	 * @param  User $user      User that validates
+	 * @param  int  $notrigger 0=launch triggers, 1=disable
+	 * @return int             Return integer <0 if KO, >0 if OK
+	 */
+	public function validate(User $user, $notrigger = 0)
+	{
+		global $langs;
+
+		$this->fetch_lines();
+		$nb_lines = count($this->lines);
+
+		if ($this->nb_operations !== null && $this->nb_operations > 0 && $nb_lines != $this->nb_operations) {
+			$this->error = $langs->trans("ErrorLinesCountMismatchWithNbOperations", $nb_lines, $this->nb_operations);
+			return -1;
+		}
+
+		$prev = $this->fetchPreviousStatement();
+		if ($prev !== null && $prev->closing_balance !== null && $this->opening_balance !== null) {
+			if (abs((float) $this->opening_balance - (float) $prev->closing_balance) >= 0.001) {
+				$this->error = $langs->trans("ErrorOpeningBalanceMismatchPrev", price($this->opening_balance), price($prev->closing_balance), $prev->ref);
+				return -1;
+			}
+		}
+
+		$next = $this->fetchNextStatement();
+		if ($next !== null && $next->opening_balance !== null && $this->closing_balance !== null) {
+			if (abs((float) $this->closing_balance - (float) $next->opening_balance) >= 0.001) {
+				$this->error = $langs->trans("ErrorClosingBalanceMismatchNext", price($this->closing_balance), price($next->opening_balance), $next->ref);
+				return -1;
+			}
+		}
+
+		$this->status = self::STATUS_VALIDATED;
+		$this->date_valid = dol_now();
+		$this->fk_user_valid = $user->id;
+		$res = $this->update($user, 1);
+		if ($res > 0 && !$notrigger) {
+			$trigres = $this->call_trigger('BANKRECORD_VALIDATE', $user);
+			if ($trigres < 0) {
+				return -1;
+			}
+		}
+		return $res;
+	}
+
+	/**
+	 * Re-open bank record to draft status
+	 *
+	 * @param  User $user      User that re-opens
+	 * @param  int  $notrigger 0=launch triggers, 1=disable
+	 * @return int             Return integer <0 if KO, >0 if OK
+	 */
+	public function reopen(User $user, $notrigger = 0)
+	{
+		$this->status = self::STATUS_DRAFT;
+		$this->date_valid = null;
+		$this->fk_user_valid = null;
+		$res = $this->update($user, 1);
+		if ($res > 0 && !$notrigger) {
+			$trigres = $this->call_trigger('BANKRECORD_REOPEN', $user);
+			if ($trigres < 0) {
+				return -1;
+			}
+		}
+		return $res;
+	}
+
+	/**
+	 * Load the info information in the object
+	 *
+	 * @param  int  $id ID of object
+	 * @return void
+	 */
+	public function info($id)
+	{
+		$sql = "SELECT rowid, date_creation as datec, tms as datem, date_valid as datev, fk_user_author, fk_user_modif, fk_user_valid";
+		$sql .= " FROM ".MAIN_DB_PREFIX.$this->table_element;
+		$sql .= " WHERE rowid = ".((int) $id);
+
+		$result = $this->db->query($sql);
+		if ($result) {
+			if ($this->db->num_rows($result)) {
+				$obj = $this->db->fetch_object($result);
+				$this->id = (int) $obj->rowid;
+				$this->user_creation_id = !empty($obj->fk_user_author) ? (int) $obj->fk_user_author : null;
+				$this->user_modification_id = !empty($obj->fk_user_modif) ? (int) $obj->fk_user_modif : null;
+				$this->user_validation_id = !empty($obj->fk_user_valid) ? (int) $obj->fk_user_valid : null;
+				$this->date_creation = $this->db->jdate($obj->datec);
+				$this->date_modification = empty($obj->datem) ? '' : $this->db->jdate($obj->datem);
+				$this->date_validation = empty($obj->datev) ? '' : $this->db->jdate($obj->datev);
+			}
+			$this->db->free($result);
+		} else {
+			dol_print_error($this->db);
+		}
+	}
+
+	/**
+	 * Return link to bank record with picto
+	 *
+	 * @param  int    $withpicto             0=No picto, 1=Include picto, 2=Picto only
+	 * @param  string $option                Options
+	 * @param  int    $notooltip             0=Tooltip, 1=No tooltip
+	 * @param  int    $save_lastsearch_value Save search
+	 * @param  string $morecss               More css
+	 * @return string                        HTML link
+	 */
+	public function getNomUrl($withpicto = 0, $option = '', $notooltip = 0, $save_lastsearch_value = -1, $morecss = '')
+	{
+		global $langs;
+
+		$result = '';
+		$url = dol_buildpath('/ezcompta/bankstatement_card.php', 1).'?mainmenu=accountancy&id='.$this->id;
+
+		$label = '<u>'.$langs->trans("BankStatement").'</u>';
+		$label .= '<br><b>'.$langs->trans("Ref").':</b> '.$this->ref;
+		if (!empty($this->dt_from) && !empty($this->dt_to)) {
+			$label .= '<br><b>'.$langs->trans("Period").':</b> '.dol_print_date($this->dt_from, 'day').' - '.dol_print_date($this->dt_to, 'day');
+		}
+		if ($this->closing_balance !== null) {
+			$label .= '<br><b>'.$langs->trans("EndingBalance").':</b> '.price($this->closing_balance);
+		}
+
+		$linkclose = '';
+		if (empty($notooltip)) {
+			$linkclose .= ' title="'.dol_escape_htmltag($label, 1).'" class="classfortooltip'.($morecss ? ' '.$morecss : '').'"';
+		} else {
+			$linkclose .= ($morecss ? ' class="'.$morecss.'"' : '');
+		}
+
+		$linkstart = '<a href="'.$url.'"'.$linkclose.'>';
+		$linkend = '</a>';
+
+		$picto = 'fa-file-invoice-dollar';
+
+		if ($withpicto) {
+			$result .= ($linkstart.img_picto('', $picto, 'class="paddingright"').$linkend);
+		}
+		if ($withpicto != 2) {
+			$result .= $linkstart.$this->ref.$linkend;
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Add a statement line into llx_bank_import
+	 *
+	 * @param  int         $bdate                   Booking date
+	 * @param  int         $vdate                   Value date
+	 * @param  float       $amount                  Signed amount (+ credit, - debit)
+	 * @param  string      $label                   Operation label
+	 * @param  string      $currency_code           Currency code
+	 * @param  float       $charges_amount          Charges amount
+	 * @param  string|null $end_to_end_id           End to end ID
+	 * @param  string|null $acct_svcr_ref           Account servicer reference
+	 * @param  string|null $mandate_id              Mandate reference
+	 * @param  string|null $check_number            Check number
+	 * @param  string|null $counterparty_name       Counterparty name
+	 * @param  string|null $counterparty_iban       Counterparty IBAN
+	 * @param  string|null $counterparty_bic        Counterparty BIC
+	 * @param  string|null $note                    Unstructured remittance / notes
+	 * @param  string|null $remittance_structured   Structured remittance
+	 * @param  string|null $bank_tx_code            Bank transaction code
+	 * @param  string|null $proprietary_code        Proprietary code
+	 * @param  int|null    $fk_soc                  Thirdparty ID
+	 * @param  int|null    $fk_bank                 Linked llx_bank entry ID
+	 * @param  int         $status                  Status
+	 * @param  string|null $datas                   Datas
+	 * @param  string|null $import_key              Import key
+	 * @return int                                  >0 if OK, <0 if KO
+	 */
+	public function addline(
+		$bdate,
+		$vdate,
+		$amount,
+		$label,
+		$currency_code = 'EUR',
+		$charges_amount = 0.0,
+		$end_to_end_id = null,
+		$acct_svcr_ref = null,
+		$mandate_id = null,
+		$check_number = null,
+		$counterparty_name = null,
+		$counterparty_iban = null,
+		$counterparty_bic = null,
+		$note = null,
+		$remittance_structured = null,
+		$bank_tx_code = null,
+		$proprietary_code = null,
+		$fk_soc = null,
+		$fk_bank = null,
+		$status = 0,
+		$datas = null,
+		$import_key = null
+	) {
+		global $user;
+
+		if (empty($this->id)) {
+			return -1;
+		}
+
+		$line = new BankRecordLine($this->db);
+		$line->fk_bank_record_statement = (int) $this->id;
+		$line->fk_bank_record = (int) $this->id;
+		$line->id_account = (int) $this->fk_bank;
+		$line->bdate = $bdate;
+		$line->vdate = !empty($vdate) ? $vdate : $bdate;
+		$line->amount = (float) $amount;
+		$line->label = $label;
+		$line->original_currency = !empty($currency_code) ? $currency_code : null;
+		$line->charges_amount = (float) $charges_amount;
+		$line->end_to_end_id = $end_to_end_id;
+		$line->acct_svcr_ref = $acct_svcr_ref;
+		$line->mandate_id = $mandate_id;
+		$line->check_number = $check_number;
+		$line->counterparty_name = $counterparty_name;
+		$line->counterparty_iban = $counterparty_iban;
+		$line->counterparty_bic = $counterparty_bic;
+		$line->note = $note;
+		$line->remittance_structured = $remittance_structured;
+		$line->bank_tx_code = $bank_tx_code;
+		$line->proprietary_code = $proprietary_code;
+		$line->fk_soc = $fk_soc;
+		$line->fk_bank = $fk_bank;
+		$line->status = (int) $status;
+		$line->datas = $datas;
+		$line->import_key = $import_key;
+
+		$res = $line->create($user);
+		if ($res > 0) {
+			$this->fetch_lines();
+			return $res;
+		} else {
+			$this->error = $line->error;
+			$this->errors = $line->errors;
+			return -1;
+		}
+	}
+
+	/**
+	 * Update a statement line in llx_bank_import
+	 *
+	 * @param  int         $rowid                   Line ID
+	 * @param  int         $bdate                   Booking date
+	 * @param  int         $vdate                   Value date
+	 * @param  float       $amount                  Signed amount (+ credit, - debit)
+	 * @param  string      $label                   Operation label
+	 * @param  string      $currency_code           Currency code
+	 * @param  float       $charges_amount          Charges amount
+	 * @param  string|null $end_to_end_id           End to end ID
+	 * @param  string|null $acct_svcr_ref           Account servicer reference
+	 * @param  string|null $mandate_id              Mandate reference
+	 * @param  string|null $check_number            Check number
+	 * @param  string|null $counterparty_name       Counterparty name
+	 * @param  string|null $counterparty_iban       Counterparty IBAN
+	 * @param  string|null $counterparty_bic        Counterparty BIC
+	 * @param  string|null $note                    Unstructured remittance / notes
+	 * @param  string|null $remittance_structured   Structured remittance
+	 * @param  string|null $bank_tx_code            Bank transaction code
+	 * @param  string|null $proprietary_code        Proprietary code
+	 * @param  int|null    $fk_soc                  Thirdparty ID
+	 * @param  int|null    $fk_bank                 Linked llx_bank entry
+	 * @param  int         $status                  Status
+	 * @return int                                  >0 if OK, <0 if KO
+	 */
+	public function updateline(
+		$rowid,
+		$bdate,
+		$vdate,
+		$amount,
+		$label,
+		$currency_code = 'EUR',
+		$charges_amount = 0.0,
+		$end_to_end_id = null,
+		$acct_svcr_ref = null,
+		$mandate_id = null,
+		$check_number = null,
+		$counterparty_name = null,
+		$counterparty_iban = null,
+		$counterparty_bic = null,
+		$note = null,
+		$remittance_structured = null,
+		$bank_tx_code = null,
+		$proprietary_code = null,
+		$fk_soc = null,
+		$fk_bank = null,
+		$status = 0
+	) {
+		global $user;
+
+		$line = new BankRecordLine($this->db);
+		if ($line->fetch($rowid) <= 0) {
+			return -1;
+		}
+
+		$line->bdate = $bdate;
+		$line->vdate = !empty($vdate) ? $vdate : $bdate;
+		$line->amount = (float) $amount;
+		$line->amount_debit = 0.0;
+		$line->amount_credit = 0.0;
+		$line->label = $label;
+		$line->original_currency = !empty($currency_code) ? $currency_code : $line->original_currency;
+		$line->charges_amount = (float) $charges_amount;
+		$line->end_to_end_id = $end_to_end_id;
+		$line->acct_svcr_ref = $acct_svcr_ref;
+		$line->mandate_id = $mandate_id;
+		$line->check_number = $check_number;
+		$line->counterparty_name = $counterparty_name;
+		$line->counterparty_iban = $counterparty_iban;
+		$line->counterparty_bic = $counterparty_bic;
+		$line->note = $note;
+		$line->remittance_structured = $remittance_structured;
+		$line->bank_tx_code = $bank_tx_code;
+		$line->proprietary_code = $proprietary_code;
+		$line->fk_soc = $fk_soc;
+		$line->fk_bank = $fk_bank;
+		$line->status = (int) $status;
+
+		$res = $line->update($user);
+		if ($res > 0) {
+			$this->fetch_lines();
+			return $res;
+		} else {
+			$this->error = $line->error;
+			$this->errors = $line->errors;
+			return -1;
+		}
+	}
+
+	/**
+	 * Delete or unlink a statement line from llx_bank_import
+	 *
+	 * @param  User $user    User that deletes
+	 * @param  int  $line_id ID of line to delete/unlink
+	 * @return int           >0 if OK, <0 if KO
+	 */
+	public function deleteline(User $user, $line_id)
+	{
+		$line = new BankRecordLine($this->db);
+		if ($line->fetch($line_id) > 0) {
+			if ($line->fk_bank_record_statement == $this->id || $line->fk_bank_record_import == $this->id) {
+				if (!empty($line->fk_bank_record_import) && $line->fk_bank_record_statement == $this->id) {
+					// Imported line: only detach from this official statement
+					$line->fk_bank_record_statement = null;
+					$res = $line->update($user);
+				} else {
+					$res = $line->delete($user);
+				}
+				if ($res > 0) {
+					$this->fetch_lines();
+					return 1;
+				}
+				$this->error = $line->error;
+				$this->errors = $line->errors;
+			}
+		}
+		return -1;
 	}
 }

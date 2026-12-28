@@ -1,5 +1,5 @@
 -- ===================================================================
--- Copyright (C) 2026 Laurent MAGNIN <laurent.magnin@evarisk.com>
+-- Copyright (C) 2026 Laurent MAGNIN  <laurent.magnin@evarisk.com>
 --
 -- This program is free software; you can redistribute it and/or modify
 -- it under the terms of the GNU General Public License as published by
@@ -16,10 +16,4 @@
 --
 -- ===================================================================
 
-CREATE TABLE IF NOT EXISTS llx_bank_record_det_extrafields
-(
-  rowid                     integer AUTO_INCREMENT PRIMARY KEY,
-  tms                       timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  fk_object                 integer NOT NULL,
-  import_key                varchar(14)
-) ENGINE=innodb;
+ALTER TABLE llx_bank_record ADD INDEX idx_bank_record_entity (entity);
