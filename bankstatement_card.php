@@ -461,12 +461,23 @@ if ($action == 'create') {
 	$prefill_fk_bank = GETPOSTINT('fk_bank');
 	print '<tr><td class="required">'.$langs->trans("BankAccount").'</td><td>';
 	print '<select name="fk_bank" class="flat" required>';
-	$sql_accounts = "SELECT rowid, ref, label FROM ".MAIN_DB_PREFIX."bank_account WHERE entity IN (".getEntity('bank_account').") AND clos = 0 ORDER BY label ASC";
+	$sql_accounts = "SELECT rowid, ref, label, bank, iban_prefix FROM ".MAIN_DB_PREFIX."bank_account WHERE entity IN (".getEntity('bank_account').") AND clos = 0 AND rappro = 1 ORDER BY label ASC";
 	$res_accounts = $db->query($sql_accounts);
 	if ($res_accounts) {
 		while ($acc = $db->fetch_object($res_accounts)) {
+			$acc_txt = trim((string) $acc->label);
+			if (!empty($acc->bank) && strcasecmp(trim((string) $acc->bank), $acc_txt) !== 0) {
+				$acc_txt = ($acc_txt !== '' ? $acc_txt.' - ' : '').trim((string) $acc->bank);
+			}
+			if ($acc_txt === '') {
+				$acc_txt = (string) $acc->ref;
+			}
+			$iban_clean = preg_replace('/\s+/', '', (string) $acc->iban_prefix);
+			if (strlen($iban_clean) >= 4) {
+				$acc_txt .= ' - ...'.substr($iban_clean, -4);
+			}
 			$sel = ($prefill_fk_bank > 0 && $prefill_fk_bank == $acc->rowid) ? ' selected' : '';
-			print '<option value="'.$acc->rowid.'"'.$sel.'>'.dol_escape_htmltag($acc->label.' ('.$acc->ref.')').'</option>';
+			print '<option value="'.$acc->rowid.'"'.$sel.'>'.dol_escape_htmltag($acc_txt).'</option>';
 		}
 	}
 	print '</select>';

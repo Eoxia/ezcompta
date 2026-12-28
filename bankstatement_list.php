@@ -260,7 +260,7 @@ print '<td class="liste_titre"><input type="text" class="flat maxwidth100" name=
 print '<td class="liste_titre">';
 print '<select name="search_account" class="flat maxwidth150">';
 print '<option value="0">&nbsp;</option>';
-$sql_accounts = "SELECT rowid, ref, label, bank, iban_prefix FROM ".MAIN_DB_PREFIX."bank_account WHERE entity IN (".getEntity('bank_account').") AND clos = 0 ORDER BY label ASC";
+$sql_accounts = "SELECT rowid, ref, label, bank, iban_prefix FROM ".MAIN_DB_PREFIX."bank_account WHERE entity IN (".getEntity('bank_account').") AND clos = 0 AND rappro = 1 ORDER BY label ASC";
 $res_accounts = $db->query($sql_accounts);
 if ($res_accounts) {
 	while ($acc = $db->fetch_object($res_accounts)) {

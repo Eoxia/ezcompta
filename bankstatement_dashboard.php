@@ -74,6 +74,7 @@ require_once DOL_DOCUMENT_ROOT.'/compta/bank/class/account.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.formfile.class.php';
 dol_include_once('/ezcompta/class/bankrecord.class.php');
 dol_include_once('/ezcompta/lib/ezcompta.lib.php');
+dol_include_once('/ezcompta/lib/ezcompta_bankstatement.lib.php');
 
 // Security check
 if (!$user->hasRight('banque', 'lire') && !$user->hasRight('banque', 'read')) {
@@ -97,13 +98,11 @@ if (empty($year)) {
 	$year = $current_fiscal_year;
 }
 
-// Find default bank account if not specified
-if (empty($account_id)) {
-	$sql_ba = "SELECT rowid FROM ".MAIN_DB_PREFIX."bank_account WHERE entity IN (".getEntity('bank_account').") AND clos = 0 ORDER BY rowid ASC LIMIT 1";
-	$res_ba = $db->query($sql_ba);
-	if ($res_ba && ($obj_ba = $db->fetch_object($res_ba))) {
-		$account_id = (int) $obj_ba->rowid;
-	}
+// Load only open reconcilable bank accounts (clos = 0 AND rappro = 1)
+$reconcilable_accounts = ezcomptaLoadReconcilableAccounts($db);
+if (empty($account_id) || !isset($reconcilable_accounts[$account_id])) {
+	$account_ids_list = array_keys($reconcilable_accounts);
+	$account_id = !empty($account_ids_list) ? (int) $account_ids_list[0] : 0;
 }
 
 $bank_account = new Account($db);
@@ -236,7 +235,7 @@ if ($action == 'import_temp_folder' && $account_id > 0 && ($user->hasRight('banq
 	}
 
 	setEventMessages($langs->trans("ImportFinished")." : ".$count_imported." relevés créés, ".$count_updated." mis à jour.", null, 'mesgs');
-	header("Location: ".$_SERVER["PHP_SELF"]."?account_id=".$account_id."&year=".$year);
+	header("Location: ".$_SERVER["PHP_SELF"]."?mainmenu=accountancy&account_id=".$account_id."&year=".$year);
 	exit;
 }
 
@@ -291,7 +290,7 @@ if ($action == 'save_statement' && ($user->hasRight('banque', 'modifier') || $us
 		setEventMessages($record->error, $record->errors, 'errors');
 	}
 
-	header("Location: ".$_SERVER["PHP_SELF"]."?account_id=".$account_id."&year=".$year);
+	header("Location: ".$_SERVER["PHP_SELF"]."?mainmenu=accountancy&account_id=".$account_id."&year=".$year);
 	exit;
 }
 
@@ -376,7 +375,7 @@ if ($action == 'upload_pdf_month' && ($user->hasRight('banque', 'modifier') || $
 			setEventMessages($record->error, $record->errors, 'errors');
 		}
 	}
-	header("Location: ".$_SERVER["PHP_SELF"]."?account_id=".$account_id."&year=".$year);
+	header("Location: ".$_SERVER["PHP_SELF"]."?mainmenu=accountancy&account_id=".$account_id."&year=".$year);
 	exit;
 }
 
@@ -390,7 +389,7 @@ if ($action == 'delete_statement' && ($user->hasRight('banque', 'supprimer') || 
 			setEventMessages($langs->trans("RecordDeleted"), null, 'mesgs');
 		}
 	}
-	header("Location: ".$_SERVER["PHP_SELF"]."?account_id=".$account_id."&year=".$year);
+	header("Location: ".$_SERVER["PHP_SELF"]."?mainmenu=accountancy&account_id=".$account_id."&year=".$year);
 	exit;
 }
 
@@ -410,17 +409,14 @@ print load_fiche_titre($langs->trans("BankStatements").' &mdash; '.$fiscal_title
 
 // Navigation & Filters Form
 print '<form method="GET" action="'.$_SERVER["PHP_SELF"].'" class="marginbottomonly">';
+print '<input type="hidden" name="mainmenu" value="accountancy">';
 print '<div class="inline-block paddingright">';
 print '<span class="opacitymedium">'.$langs->trans("BankAccount").' : </span>';
 
-// Bank account selector
-$sql_accounts = "SELECT rowid, ref, label FROM ".MAIN_DB_PREFIX."bank_account WHERE entity IN (".getEntity('bank_account').") AND clos = 0 ORDER BY label ASC";
-$res_accounts = $db->query($sql_accounts);
+// Reconcilable bank account selector
 print '<select name="account_id" class="flat" onchange="this.form.submit();">';
-if ($res_accounts) {
-	while ($acc = $db->fetch_object($res_accounts)) {
-		print '<option value="'.$acc->rowid.'"'.($acc->rowid == $account_id ? ' selected' : '').'>'.dol_escape_htmltag($acc->label.' ('.$acc->ref.')').'</option>';
-	}
+foreach ($reconcilable_accounts as $acc_row_id => $acc) {
+	print '<option value="'.$acc_row_id.'"'.($acc_row_id == $account_id ? ' selected' : '').'>'.dol_escape_htmltag($acc->display_name).'</option>';
 }
 print '</select>';
 print '</div>';
@@ -451,7 +447,7 @@ print '<a href="'.dol_buildpath('/ezcompta/bankstatement_list.php', 1).'?mainmen
 print '<span class="fas fa-list paddingright"></span> '.$langs->trans("List");
 print '</a> ';
 if ($user->hasRight('banque', 'modifier') || $user->hasRight('banque', 'write')) {
-	print '<a href="'.$_SERVER["PHP_SELF"]."?action=import_temp_folder&account_id=".$account_id."&year=".$year."&token=".newToken().'" class="button button-small" onclick="return confirm(\'Voulez-vous importer et analyser automatiquement tous les PDF du dossier documents/banque-temporaire ?\');">';
+	print '<a href="'.$_SERVER["PHP_SELF"]."?mainmenu=accountancy&action=import_temp_folder&account_id=".$account_id."&year=".$year."&token=".newToken().'" class="button button-small" onclick="return confirm(\'Voulez-vous importer et analyser automatiquement tous les PDF du dossier documents/banque-temporaire ?\');">';
 	print '<span class="fas fa-magic paddingright"></span> Importer les PDF temporaires';
 	print '</a> ';
 
@@ -521,6 +517,13 @@ if ($res_imp) {
 	}
 }
 
+
+// Top Matrix Overview across all open reconcilable bank accounts
+ezcomptaRenderMonthlyMatrix($db, $langs, $reconcilable_accounts, $fiscal_periods, $year, $account_id);
+
+if ($account_id > 0 && isset($reconcilable_accounts[$account_id])) {
+	print load_fiche_titre($langs->trans("DetailForAccount", $reconcilable_accounts[$account_id]->display_name), '', 'fa-university');
+}
 
 // The 12-Month Table ordered by fiscal year
 print '<div class="div-table-responsive-no-min marginbottomonly">';
@@ -759,7 +762,7 @@ foreach ($fiscal_periods as $period) {
 		print '</button> ';
 
 		// Delete button
-		print '<a href="'.$_SERVER["PHP_SELF"].'?action=delete_statement&record_id='.$rec->id.'&account_id='.$account_id.'&year='.$year.'&token='.newToken().'" class="button button-small" title="'.$langs->trans("Delete").'" onclick="return confirm(\'Voulez-vous supprimer ce relevé ?\');">';
+		print '<a href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&action=delete_statement&record_id='.$rec->id.'&account_id='.$account_id.'&year='.$year.'&token='.newToken().'" class="button button-small" title="'.$langs->trans("Delete").'" onclick="return confirm(\'Voulez-vous supprimer ce relevé ?\');">';
 		print '<span class="fas fa-trash"></span>';
 		print '</a>';
 	} else {
