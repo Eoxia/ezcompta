@@ -73,6 +73,7 @@ require_once DOL_DOCUMENT_ROOT.'/compta/bank/class/account.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.formfile.class.php';
 dol_include_once('/ezcompta/class/bankrecord.class.php');
 dol_include_once('/ezcompta/lib/ezcompta.lib.php');
+dol_include_once('/ezcompta/lib/ezcompta_bankstatement.lib.php');
 
 // Security check
 if (!$user->hasRight('banque', 'lire') && !$user->hasRight('banque', 'read')) {
@@ -174,7 +175,7 @@ if ($res_count && ($obj_cnt = $db->fetch_object($res_count))) {
 // Select query
 $sql = "SELECT t.rowid, t.ref, t.entity, t.ref_ext, t.fk_bank, t.dt_from, t.dt_to, t.opening_balance, t.closing_balance, ";
 $sql .= "t.total_debit, t.total_credit, t.nb_operations, t.status, t.date_creation, ";
-$sql .= "ba.ref as account_ref, ba.label as account_label ";
+$sql .= "ba.ref as account_ref, ba.label as account_label, ba.bank as account_bank, ba.iban_prefix as account_iban, ba.number as account_number ";
 $sql .= "FROM ".MAIN_DB_PREFIX."bank_record as t ";
 $sql .= "LEFT JOIN ".MAIN_DB_PREFIX."bank_account as ba ON ba.rowid = t.fk_bank ";
 $sql .= $sql_where;
@@ -259,11 +260,22 @@ print '<td class="liste_titre"><input type="text" class="flat maxwidth100" name=
 print '<td class="liste_titre">';
 print '<select name="search_account" class="flat maxwidth150">';
 print '<option value="0">&nbsp;</option>';
-$sql_accounts = "SELECT rowid, ref, label FROM ".MAIN_DB_PREFIX."bank_account WHERE entity IN (".getEntity('bank_account').") AND clos = 0 ORDER BY label ASC";
+$sql_accounts = "SELECT rowid, ref, label, bank, iban_prefix FROM ".MAIN_DB_PREFIX."bank_account WHERE entity IN (".getEntity('bank_account').") AND clos = 0 ORDER BY label ASC";
 $res_accounts = $db->query($sql_accounts);
 if ($res_accounts) {
 	while ($acc = $db->fetch_object($res_accounts)) {
-		print '<option value="'.$acc->rowid.'"'.($acc->rowid == $search_account ? ' selected' : '').'>'.dol_escape_htmltag($acc->label.' ('.$acc->ref.')').'</option>';
+		$acc_txt = trim((string) $acc->label);
+		if (!empty($acc->bank) && strcasecmp(trim((string) $acc->bank), $acc_txt) !== 0) {
+			$acc_txt = ($acc_txt !== '' ? $acc_txt.' - ' : '').trim((string) $acc->bank);
+		}
+		if ($acc_txt === '') {
+			$acc_txt = (string) $acc->ref;
+		}
+		$iban_clean = preg_replace('/\s+/', '', (string) $acc->iban_prefix);
+		if (strlen($iban_clean) >= 4) {
+			$acc_txt .= ' - ...'.substr($iban_clean, -4);
+		}
+		print '<option value="'.$acc->rowid.'"'.($acc->rowid == $search_account ? ' selected' : '').'>'.dol_escape_htmltag($acc_txt).'</option>';
 	}
 }
 print '</select>';
@@ -357,12 +369,16 @@ while ($i < min($num, $limit)) {
 	print '</td>';
 
 	// Account
-	print '<td class="tdoverflowmax150" title="'.dol_escape_htmltag($obj->account_label.' ('.$obj->account_ref.')').'">';
+	print '<td class="tdoverflowmax200">';
 	if ($obj->fk_bank > 0) {
 		$account_static->id = (int) $obj->fk_bank;
 		$account_static->ref = $obj->account_ref;
 		$account_static->label = $obj->account_label;
-		print $account_static->getNomUrl(1);
+		$account_static->bank = $obj->account_bank;
+		$account_static->iban = $obj->account_iban;
+		$account_static->iban_prefix = $obj->account_iban;
+		$account_static->number = $obj->account_number;
+		print ezcomptaFormatBankAccountLink($account_static);
 	} else {
 		print '<span class="opacitymedium">&mdash;</span>';
 	}
