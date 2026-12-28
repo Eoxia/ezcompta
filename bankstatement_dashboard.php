@@ -440,22 +440,6 @@ print '</select>';
 print '</div>';
 
 print '<input type="submit" class="button button-small" value="'.$langs->trans("Search").'">';
-
-// Action buttons on the right
-print '<div class="floatright inline-block">';
-print '<a href="'.dol_buildpath('/ezcompta/bankstatement_list.php', 1).'?mainmenu=accountancy" class="button button-small">';
-print '<span class="fas fa-list paddingright"></span> '.$langs->trans("List");
-print '</a> ';
-if ($user->hasRight('banque', 'modifier') || $user->hasRight('banque', 'write')) {
-	print '<a href="'.$_SERVER["PHP_SELF"]."?mainmenu=accountancy&action=import_temp_folder&account_id=".$account_id."&year=".$year."&token=".newToken().'" class="button button-small" onclick="return confirm(\'Voulez-vous importer et analyser automatiquement tous les PDF du dossier documents/banque-temporaire ?\');">';
-	print '<span class="fas fa-magic paddingright"></span> Importer les PDF temporaires';
-	print '</a> ';
-
-	print '<button type="button" class="button button-small" onclick="document.getElementById(\'modal_add_statement\').style.display=\'block\';">';
-	print '<span class="fas fa-plus-circle paddingright"></span> '.$langs->trans("NewObject", $langs->transnoentitiesnoconv("BankStatement"));
-	print '</button>';
-}
-print '</div>';
 print '<div class="clearboth"></div>';
 print '</form>';
 

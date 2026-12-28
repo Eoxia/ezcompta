@@ -292,6 +292,21 @@ class ModEzCompta extends DolibarrModules
 			'user' => 0,				                // 0=Menu for internal users, 1=external users, 2=both
 		);
 
+		$this->menu[$r++]=array(
+			'fk_menu' => 'fk_mainmenu=accountancy,fk_leftmenu=ezcompta',
+			'type' => 'left',
+			'titre' => 'ImportBankStatements',
+			'mainmenu' => 'accountancy',
+			'leftmenu' => 'ezcompta_bank_statement_import',
+			'url' => '/ezcompta/bankstatement_import.php',
+			'langs' => 'ezcompta@ezcompta',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("ezcompta")',
+			'perms' => '$user->hasRight("banque", "read")',
+			'target' => '',
+			'user' => 0,
+		);
+
         // Exports
         $r=0;
 
