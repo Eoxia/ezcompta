@@ -51,7 +51,7 @@ class BankRecord extends CommonObject
 	/**
 	 * @var string Name of table without prefix where lines are stored.
 	 */
-	public $table_element_line = 'bank_record_det';
+	public $table_element_line = 'bank_import';
 
 	/**
 	 * @var string Class name of line object.
@@ -61,7 +61,7 @@ class BankRecord extends CommonObject
 	/**
 	 * @var string Foreign key in lines table pointing to parent object.
 	 */
-	public $fk_element = 'fk_bank_record';
+	public $fk_element = 'fk_bank_record_statement';
 
 	/**
 	 * @var string String with name of icon for bankrecord.
@@ -70,6 +70,7 @@ class BankRecord extends CommonObject
 
 	const STATUS_DRAFT = 0;
 	const STATUS_VALIDATED = 1;
+	const STATUS_RECONCILED = 2;
 	const STATUS_CANCELED = 9;
 
 	/**
@@ -133,7 +134,7 @@ class BankRecord extends CommonObject
 	public $nb_operations;
 
 	/**
-	 * @var int Status (0=Draft/In progress, 1=Validated, 9=Canceled)
+	 * @var int Status (0=Draft/In progress, 1=Validated, 2=Reconciled, 9=Canceled)
 	 */
 	public $status;
 
@@ -193,7 +194,7 @@ class BankRecord extends CommonObject
 	public $date_valid;
 
 	/**
-	 * @var array<BankRecordLine|CommonObject|stdClass> Lines of statement
+	 * @var array<BankRecordLine> Lines of statement
 	 */
 	public $lines = array();
 
@@ -392,7 +393,7 @@ class BankRecord extends CommonObject
 	}
 
 	/**
-	 * Delete bank record and its lines
+	 * Delete bank record and detach or remove its exclusive lines in llx_bank_import
 	 *
 	 * @param  User $user      User that deletes
 	 * @param  int  $notrigger 0=launch triggers, 1=disable
@@ -402,15 +403,24 @@ class BankRecord extends CommonObject
 	{
 		$this->db->begin();
 
-		// Delete native lines first
-		$sql = "DELETE FROM ".MAIN_DB_PREFIX."bank_record_det WHERE fk_bank_record = ".((int) $this->id);
+		$id = (int) $this->id;
+
+		// Remove lines entered exclusively for this official statement (no imported source)
+		$sql = "DELETE FROM ".MAIN_DB_PREFIX."bank_import WHERE fk_bank_record_statement = ".$id." AND fk_bank_record_import IS NULL";
 		$this->db->query($sql);
 
-		// Delete legacy links
-		$sql = "DELETE FROM ".MAIN_DB_PREFIX."bank_record_link WHERE fk_bank_record = ".((int) $this->id);
+		// Remove un-reconciled lines imported exclusively for this import record
+		$sql = "DELETE FROM ".MAIN_DB_PREFIX."bank_import WHERE fk_bank_record_import = ".$id." AND fk_bank_record_statement IS NULL";
 		$this->db->query($sql);
 
-		$sql = "DELETE FROM ".MAIN_DB_PREFIX.$this->table_element." WHERE rowid = ".((int) $this->id);
+		// Detach lines that still belong to another record
+		$sql = "UPDATE ".MAIN_DB_PREFIX."bank_import SET fk_bank_record_statement = NULL WHERE fk_bank_record_statement = ".$id;
+		$this->db->query($sql);
+
+		$sql = "UPDATE ".MAIN_DB_PREFIX."bank_import SET fk_bank_record_import = NULL WHERE fk_bank_record_import = ".$id;
+		$this->db->query($sql);
+
+		$sql = "DELETE FROM ".MAIN_DB_PREFIX.$this->table_element." WHERE rowid = ".$id;
 		$resql = $this->db->query($sql);
 		if ($resql) {
 			$this->db->commit();
@@ -423,7 +433,7 @@ class BankRecord extends CommonObject
 	}
 
 	/**
-	 * Link an imported line from llx_bank_import to this record (legacy compatibility)
+	 * Link an imported line from llx_bank_import to this statement
 	 *
 	 * @param  int $import_id ID of llx_bank_import row
 	 * @return int            Return integer <0 if KO, >0 if OK
@@ -434,8 +444,9 @@ class BankRecord extends CommonObject
 			return -1;
 		}
 
-		$sql = "INSERT IGNORE INTO ".MAIN_DB_PREFIX."bank_record_link (fk_bank_record, fk_bank_import) VALUES (";
-		$sql .= ((int) $this->id).", ".((int) $import_id).")";
+		$sql = "UPDATE ".MAIN_DB_PREFIX."bank_import ";
+		$sql .= "SET fk_bank_record_statement = ".((int) $this->id)." ";
+		$sql .= "WHERE rowid = ".((int) $import_id);
 
 		$resql = $this->db->query($sql);
 		return $resql ? 1 : -1;
@@ -452,16 +463,16 @@ class BankRecord extends CommonObject
 			return -1;
 		}
 
-		$date_start = $this->db->idate($this->dt_from);
-		$date_end = $this->db->idate($this->dt_to);
+		$date_start = dol_print_date($this->dt_from, '%Y-%m-%d');
+		$date_end = dol_print_date($this->dt_to, '%Y-%m-%d');
 
-		$sql = "INSERT IGNORE INTO ".MAIN_DB_PREFIX."bank_record_link (fk_bank_record, fk_bank_import) ";
-		$sql .= "SELECT ".((int) $this->id).", bi.rowid ";
-		$sql .= "FROM ".MAIN_DB_PREFIX."bank_import as bi ";
-		$sql .= "WHERE bi.id_account = ".((int) $this->fk_bank)." ";
-		$sql .= "AND bi.bdate >= '".$this->db->escape($date_start)." 00:00:00' ";
-		$sql .= "AND bi.bdate <= '".$this->db->escape($date_end)." 23:59:59' ";
-		$sql .= "AND bi.deleted_date IS NULL";
+		$sql = "UPDATE ".MAIN_DB_PREFIX."bank_import ";
+		$sql .= "SET fk_bank_record_statement = ".((int) $this->id)." ";
+		$sql .= "WHERE id_account = ".((int) $this->fk_bank)." ";
+		$sql .= "AND bdate >= '".$this->db->escape($date_start)."' ";
+		$sql .= "AND bdate <= '".$this->db->escape($date_end)."' ";
+		$sql .= "AND deleted_date IS NULL ";
+		$sql .= "AND fk_bank_record_statement IS NULL";
 
 		$resql = $this->db->query($sql);
 		if ($resql) {
@@ -473,9 +484,9 @@ class BankRecord extends CommonObject
 	}
 
 	/**
-	 * Fetch lines linked to this statement (from llx_bank_record_det or legacy llx_bank_import)
+	 * Fetch lines linked to this statement from llx_bank_import
 	 *
-	 * @return array<BankRecordLine|CommonObject|stdClass> Array of lines
+	 * @return array<BankRecordLine> Array of lines
 	 */
 	public function fetch_lines()
 	{
@@ -485,61 +496,27 @@ class BankRecord extends CommonObject
 			return $this->lines;
 		}
 
-		// 1. Try native llx_bank_record_det first
-		$sql = "SELECT d.* ";
-		$sql .= "FROM ".MAIN_DB_PREFIX."bank_record_det as d ";
-		$sql .= "WHERE d.fk_bank_record = ".((int) $this->id)." ";
-		$sql .= "ORDER BY d.bdate ASC, d.rowid ASC";
-
-		$resql = $this->db->query($sql);
-		if ($resql) {
-			if ($this->db->num_rows($resql) > 0) {
-				while ($obj = $this->db->fetch_object($resql)) {
-					$line = new BankRecordLine($this->db);
-					$line->id = (int) $obj->rowid;
-					$line->rowid = (int) $obj->rowid;
-					$line->fk_bank_record = (int) $obj->fk_bank_record;
-					$line->bdate = $this->db->jdate($obj->bdate);
-					$line->vdate = $this->db->jdate($obj->vdate);
-					$line->amount = (float) $obj->amount;
-					$line->currency_code = $obj->currency_code;
-					$line->charges_amount = (float) $obj->charges_amount;
-					$line->end_to_end_id = $obj->end_to_end_id;
-					$line->acct_svcr_ref = $obj->acct_svcr_ref;
-					$line->mandate_id = $obj->mandate_id;
-					$line->check_number = $obj->check_number;
-					$line->counterparty_name = $obj->counterparty_name;
-					$line->counterparty_iban = $obj->counterparty_iban;
-					$line->counterparty_bic = $obj->counterparty_bic;
-					$line->label = $obj->label;
-					$line->remittance_unstructured = $obj->remittance_unstructured;
-					$line->remittance_structured = $obj->remittance_structured;
-					$line->bank_tx_code = $obj->bank_tx_code;
-					$line->proprietary_code = $obj->proprietary_code;
-					$line->fk_soc = !empty($obj->fk_soc) ? (int) $obj->fk_soc : null;
-					$line->fk_bank = !empty($obj->fk_bank) ? (int) $obj->fk_bank : null;
-					$line->status = (int) $obj->status;
-					$line->datas = $obj->datas;
-					$line->import_key = $obj->import_key;
-					$this->lines[] = $line;
-				}
-				$this->db->free($resql);
-				return $this->lines;
-			}
-			$this->db->free($resql);
-		}
-
-		// 2. Fallback to legacy llx_bank_import via link table
-		$sql = "SELECT bi.* ";
-		$sql .= "FROM ".MAIN_DB_PREFIX."bank_import as bi ";
-		$sql .= "INNER JOIN ".MAIN_DB_PREFIX."bank_record_link as brl ON brl.fk_bank_import = bi.rowid ";
-		$sql .= "WHERE brl.fk_bank_record = ".((int) $this->id)." ";
-		$sql .= "ORDER BY bi.bdate ASC, bi.rowid ASC";
+		$id = (int) $this->id;
+		$sql = "SELECT rowid, fk_bank_record_import, fk_bank_record_statement, id_account, fitid, record_type, label, ";
+		$sql .= "record_type_origin, label_origin, comment, note, ";
+		$sql .= "end_to_end_id, acct_svcr_ref, mandate_id, check_number, ";
+		$sql .= "counterparty_name, counterparty_iban, counterparty_bic, ";
+		$sql .= "remittance_structured, bank_tx_code, proprietary_code, ";
+		$sql .= "bdate, vdate, date_scraped, original_amount, original_currency, ";
+		$sql .= "amount_debit, amount_credit, balance, charges_amount, ";
+		$sql .= "deleted_date, fk_duplicate_of, fk_soc, fk_bank, status, ";
+		$sql .= "datec, tms, fk_user_author, fk_user_modif, import_key, datas ";
+		$sql .= "FROM ".MAIN_DB_PREFIX."bank_import ";
+		$sql .= "WHERE (fk_bank_record_statement = ".$id." OR fk_bank_record_import = ".$id.") ";
+		$sql .= "AND deleted_date IS NULL ";
+		$sql .= "ORDER BY bdate ASC, rowid ASC";
 
 		$resql = $this->db->query($sql);
 		if ($resql) {
 			while ($obj = $this->db->fetch_object($resql)) {
-				$this->lines[] = $obj;
+				$line = new BankRecordLine($this->db);
+				$line->hydrateFromObject($obj);
+				$this->lines[] = $line;
 			}
 			$this->db->free($resql);
 		}
@@ -548,8 +525,7 @@ class BankRecord extends CommonObject
 	}
 
 	/**
-	 * Calculate dynamic stats on-the-fly from statement transactions.
-	 * Checks llx_bank_record_det first, then falls back to llx_bank_import.
+	 * Calculate dynamic stats on-the-fly from statement transactions in llx_bank_import.
 	 *
 	 * @return array<string, float|int> Array with calculated_debit, calculated_credit, nb_operations, calculated_end_balance, gap
 	 */
@@ -567,53 +543,27 @@ class BankRecord extends CommonObject
 			return $stats;
 		}
 
-		// 1. Try native llx_bank_record_det first
-		$sql = "SELECT COUNT(rowid) as nb, ";
-		$sql .= "SUM(CASE WHEN amount < 0 THEN ABS(amount) ELSE 0 END) as debit, ";
-		$sql .= "SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) as credit ";
-		$sql .= "FROM ".MAIN_DB_PREFIX."bank_record_det ";
-		$sql .= "WHERE fk_bank_record = ".((int) $this->id);
+		$id = (int) $this->id;
+		$sql = "SELECT COUNT(rowid) as nb, SUM(ABS(amount_debit)) as debit, SUM(ABS(amount_credit)) as credit ";
+		$sql .= "FROM ".MAIN_DB_PREFIX."bank_import ";
+		$sql .= "WHERE (fk_bank_record_statement = ".$id." OR fk_bank_record_import = ".$id.") ";
+		$sql .= "AND deleted_date IS NULL";
 
 		$resql = $this->db->query($sql);
-		if ($resql && ($obj = $this->db->fetch_object($resql)) && !empty($obj->nb)) {
-			$stats['nb_operations'] = (int) $obj->nb;
-			$stats['calculated_debit'] = (float) $obj->debit;
-			$stats['calculated_credit'] = (float) $obj->credit;
-			$stats['total_debit'] = (float) $obj->debit;
-			$stats['total_credit'] = (float) $obj->credit;
-
-			if ($this->opening_balance !== null) {
-				$stats['calculated_end_balance'] = (float) ($this->opening_balance + $stats['calculated_credit'] - $stats['calculated_debit']);
-				if ($this->closing_balance !== null) {
-					$stats['gap'] = (float) round($this->closing_balance - $stats['calculated_end_balance'], 2);
-				}
-			}
-			$this->db->free($resql);
-			return $stats;
-		}
 		if ($resql) {
-			$this->db->free($resql);
-		}
+			$obj = $this->db->fetch_object($resql);
+			if ($obj) {
+				$stats['nb_operations'] = (int) $obj->nb;
+				$stats['calculated_debit'] = (float) $obj->debit;
+				$stats['calculated_credit'] = (float) $obj->credit;
+				$stats['total_debit'] = (float) $obj->debit;
+				$stats['total_credit'] = (float) $obj->credit;
 
-		// 2. Fallback to legacy llx_bank_import
-		$sql = "SELECT COUNT(bi.rowid) as nb, SUM(ABS(bi.amount_debit)) as debit, SUM(ABS(bi.amount_credit)) as credit ";
-		$sql .= "FROM ".MAIN_DB_PREFIX."bank_import as bi ";
-		$sql .= "INNER JOIN ".MAIN_DB_PREFIX."bank_record_link as brl ON brl.fk_bank_import = bi.rowid ";
-		$sql .= "WHERE brl.fk_bank_record = ".((int) $this->id)." ";
-		$sql .= "AND bi.deleted_date IS NULL";
-
-		$resql = $this->db->query($sql);
-		if ($resql && ($obj = $this->db->fetch_object($resql))) {
-			$stats['nb_operations'] = (int) $obj->nb;
-			$stats['calculated_debit'] = (float) $obj->debit;
-			$stats['calculated_credit'] = (float) $obj->credit;
-			$stats['total_debit'] = (float) $obj->debit;
-			$stats['total_credit'] = (float) $obj->credit;
-
-			if ($this->opening_balance !== null) {
-				$stats['calculated_end_balance'] = (float) ($this->opening_balance + $stats['calculated_credit'] - $stats['calculated_debit']);
-				if ($this->closing_balance !== null) {
-					$stats['gap'] = (float) round($this->closing_balance - $stats['calculated_end_balance'], 2);
+				if ($this->opening_balance !== null) {
+					$stats['calculated_end_balance'] = (float) ($this->opening_balance + $stats['calculated_credit'] - $stats['calculated_debit']);
+					if ($this->closing_balance !== null) {
+						$stats['gap'] = (float) round($this->closing_balance - $stats['calculated_end_balance'], 2);
+					}
 				}
 			}
 			$this->db->free($resql);
@@ -632,7 +582,9 @@ class BankRecord extends CommonObject
 	{
 		global $langs;
 
-		if ($this->status == self::STATUS_VALIDATED) {
+		if ($this->status == self::STATUS_RECONCILED) {
+			return '<span class="badge badge-status6 badge-status">'.$langs->trans("Reconciled").'</span>';
+		} elseif ($this->status == self::STATUS_VALIDATED) {
 			return '<span class="badge badge-status4 badge-status">'.$langs->trans("Validated").'</span>';
 		} elseif ($this->status == self::STATUS_CANCELED) {
 			return '<span class="badge badge-status5 badge-status">'.$langs->trans("Canceled").'</span>';
