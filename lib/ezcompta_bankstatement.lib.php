@@ -42,7 +42,7 @@ function bankstatementPrepareHead($object)
 	$h = 0;
 	$head = array();
 
-	$head[$h][0] = dol_buildpath("/ezcompta/bankstatement_card.php", 1).'?id='.$object->id;
+	$head[$h][0] = dol_buildpath("/ezcompta/bankstatement_card.php", 1).'?mainmenu=accountancy&id='.$object->id;
 	$head[$h][1] = $langs->trans("BankStatement");
 	$head[$h][2] = 'card';
 	$h++;
@@ -61,7 +61,7 @@ function bankstatementPrepareHead($object)
 
 		$nbFiles = is_dir($upload_dir) ? count(dol_dir_list($upload_dir, 'files', 0, '', '(\.meta|_preview.*\.png)$')) : 0;
 		$nbLinks = Link::count($db, $object->element, $object->id);
-		$head[$h][0] = dol_buildpath("/ezcompta/bankstatement_document.php", 1).'?id='.$object->id;
+		$head[$h][0] = dol_buildpath("/ezcompta/bankstatement_document.php", 1).'?mainmenu=accountancy&id='.$object->id;
 		$head[$h][1] = $langs->trans('Documents');
 		if (($nbFiles + $nbLinks) > 0) {
 			$head[$h][1] .= '<span class="badge marginleftonlyshort">'.($nbFiles + $nbLinks).'</span>';
@@ -72,7 +72,7 @@ function bankstatementPrepareHead($object)
 
 	if ($showtabofpagenote) {
 		$nbNotes = (!empty($object->note_private) ? 1 : 0) + (!empty($object->note_public) ? 1 : 0);
-		$head[$h][0] = dol_buildpath("/ezcompta/bankstatement_note.php", 1).'?id='.$object->id;
+		$head[$h][0] = dol_buildpath("/ezcompta/bankstatement_note.php", 1).'?mainmenu=accountancy&id='.$object->id;
 		$head[$h][1] = $langs->trans('Notes');
 		if ($nbNotes > 0) {
 			$head[$h][1] .= '<span class="badge marginleftonlyshort">'.$nbNotes.'</span>';

@@ -448,11 +448,11 @@ if ($action == 'create') {
 	print '</td></tr>';
 
 	// Period
-	$prefill_dt_from = GETPOSTDATE('dt_from', '', 'tzuserrel');
+	$prefill_dt_from = GETPOSTDATE('dt_from', '12:00:00', 'tzuserrel');
 	if (empty($prefill_dt_from)) {
 		$prefill_dt_from = dol_now();
 	}
-	$prefill_dt_to = GETPOSTDATE('dt_to', '', 'tzuserrel');
+	$prefill_dt_to = GETPOSTDATE('dt_to', '12:00:00', 'tzuserrel');
 	if (empty($prefill_dt_to)) {
 		$prefill_dt_to = dol_now();
 	}
@@ -491,7 +491,7 @@ if ($action == 'create') {
 
 	print '<div class="center">';
 	print '<input type="submit" class="button button-save" value="'.$langs->trans("Create").'"> ';
-	print '<a href="'.dol_buildpath('/ezcompta/bankstatement_list.php', 1).'" class="button button-cancel">'.$langs->trans("Cancel").'</a>';
+	print '<a href="'.dol_buildpath('/ezcompta/bankstatement_list.php', 1).'?mainmenu=accountancy" class="button button-cancel">'.$langs->trans("Cancel").'</a>';
 	print '</div>';
 
 	print '</form>';
@@ -562,7 +562,7 @@ if ($action == 'validate') {
 $head = bankstatementPrepareHead($object);
 print dol_get_fiche_head($head, 'card', $langs->trans("BankStatement"), -1, 'fa-file-invoice-dollar');
 
-$linkback = '<a href="'.dol_buildpath('/ezcompta/bankstatement_list.php', 1).'">'.$langs->trans("BackToList").'</a>';
+$linkback = '<a href="'.dol_buildpath('/ezcompta/bankstatement_list.php', 1).'?mainmenu=accountancy">'.$langs->trans("BackToList").'</a>';
 $morehtmlref = '<div class="refidno">';
 $account = new Account($db);
 if ($object->fk_bank > 0 && $account->fetch($object->fk_bank) > 0) {

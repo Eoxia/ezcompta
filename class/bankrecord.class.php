@@ -753,7 +753,7 @@ class BankRecord extends CommonObject
 		global $langs;
 
 		$result = '';
-		$url = dol_buildpath('/ezcompta/bankstatement_card.php', 1).'?id='.$this->id;
+		$url = dol_buildpath('/ezcompta/bankstatement_card.php', 1).'?mainmenu=accountancy&id='.$this->id;
 
 		$label = '<u>'.$langs->trans("BankStatement").'</u>';
 		$label .= '<br><b>'.$langs->trans("Ref").':</b> '.$this->ref;

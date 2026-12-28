@@ -556,7 +556,7 @@ foreach ($fiscal_periods as $period) {
 	print '<tr class="oddeven" id="row_period_'.$k.'">';
 
 	// Column 1: Month / Statement Ref
-	$create_month_url = dol_buildpath('/ezcompta/bankstatement_card.php', 1).'?action=create&fk_bank='.$account_id
+	$create_month_url = dol_buildpath('/ezcompta/bankstatement_card.php', 1).'?mainmenu=accountancy&action=create&fk_bank='.$account_id
 		.'&dt_fromday='.(int) dol_print_date($period['dt_start'], '%d')
 		.'&dt_frommonth='.(int) dol_print_date($period['dt_start'], '%m')
 		.'&dt_fromyear='.(int) dol_print_date($period['dt_start'], '%Y')
@@ -565,7 +565,7 @@ foreach ($fiscal_periods as $period) {
 		.'&dt_toyear='.(int) dol_print_date($period['dt_end'], '%Y');
 	print '<td>';
 	if ($has_record) {
-		$card_url = dol_buildpath('/ezcompta/bankstatement_card.php', 1).'?id='.$rec->id;
+		$card_url = dol_buildpath('/ezcompta/bankstatement_card.php', 1).'?mainmenu=accountancy&id='.$rec->id;
 		print '<a href="'.$card_url.'" class="bold font-large">'.$month_name.'</a><br>';
 		print '<a href="'.$card_url.'"><span class="badge badge-status4"><span class="fas fa-hashtag"></span> '.dol_escape_htmltag($rec->ref).'</span></a>';
 	} else {
@@ -700,7 +700,7 @@ foreach ($fiscal_periods as $period) {
 	print '<td class="center nowrap">';
 	if ($has_record) {
 		// View Card button
-		$card_url = dol_buildpath('/ezcompta/bankstatement_card.php', 1).'?id='.$rec->id;
+		$card_url = dol_buildpath('/ezcompta/bankstatement_card.php', 1).'?mainmenu=accountancy&id='.$rec->id;
 		print '<a href="'.$card_url.'" class="button button-small" title="'.$langs->trans("Card").'">';
 		print '<span class="fas fa-eye"></span>';
 		print '</a> ';

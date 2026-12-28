@@ -220,11 +220,11 @@ print '<input type="hidden" name="limit" value="'.$limit.'">';
 
 // Top Right Buttons
 $newcardbutton = '';
-$newcardbutton .= '<a class="btnTitle" href="'.dol_buildpath('/ezcompta/bankstatement_dashboard.php', 1).'" title="'.$langs->trans("Dashboard").'">';
+$newcardbutton .= '<a class="btnTitle" href="'.dol_buildpath('/ezcompta/bankstatement_dashboard.php', 1).'?mainmenu=accountancy" title="'.$langs->trans("Dashboard").'">';
 $newcardbutton .= '<span class="fas fa-th-large paddingright"></span>'.$langs->trans("Dashboard");
 $newcardbutton .= '</a> ';
 if ($can_edit) {
-	$newcardbutton .= '<a class="btnTitle" href="'.dol_buildpath('/ezcompta/bankstatement_card.php', 1).'?action=create" title="'.$langs->trans("NewBankStatement").'">';
+	$newcardbutton .= '<a class="btnTitle" href="'.dol_buildpath('/ezcompta/bankstatement_card.php', 1).'?mainmenu=accountancy&action=create" title="'.$langs->trans("NewBankStatement").'">';
 	$newcardbutton .= '<span class="fas fa-plus-circle paddingright"></span>'.$langs->trans("NewBankStatement");
 	$newcardbutton .= '</a>';
 }
