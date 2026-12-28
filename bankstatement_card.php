@@ -799,7 +799,7 @@ if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STAT
 			$author_html = $uauthor->getNomUrl(1);
 		}
 	}
-	print $langs->trans("CreatedByOn", ($author_html ? $author_html : '&mdash;'), dol_print_date($object->date_creation, 'dayhour'));
+	print $langs->transnoentities("CreatedByOn", ($author_html ? $author_html : '&mdash;'), dol_print_date($object->date_creation, 'dayhour'));
 	if (!empty($object->date_valid)) {
 		$valid_html = '';
 		if (!empty($object->fk_user_valid)) {
@@ -808,7 +808,7 @@ if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STAT
 				$valid_html = $uvalid->getNomUrl(1);
 			}
 		}
-		print '<br>'.$langs->trans("ValidatedByOn", ($valid_html ? $valid_html : '&mdash;'), dol_print_date($object->date_valid, 'dayhour'));
+		print '<br>'.$langs->transnoentities("ValidatedByOn", ($valid_html ? $valid_html : '&mdash;'), dol_print_date($object->date_valid, 'dayhour'));
 	}
 	print '</td></tr>';
 
