@@ -251,6 +251,13 @@ class ModEzCompta extends DolibarrModules
         $this->rights[$r][5] = 'validate';
         $r++;
 
+        $this->rights[$r][0] = $this->numero . sprintf("%02d", $r + 1);
+        $this->rights[$r][1] = 'EzComptaTransferBankRecordsRights';
+        $this->rights[$r][2] = 'w';
+        $this->rights[$r][3] = 0;
+        $this->rights[$r][4] = 'transfer';
+        $r++;
+
         // Main menu entries
         $this->menu = array();          // List of menus to add
         $r=0;
@@ -265,7 +272,7 @@ class ModEzCompta extends DolibarrModules
             'langs'=>'ezcompta@ezcompta',
             'position'=> $this->module_position + $r,
             'enabled' => 'isModEnabled("ezcompta")',
-            'perms' => '$user->hasRight("ezcompta", "read") || $user->hasRight("ezcompta", "bankrecord", "read")',
+            'perms' => '$user->hasRight("ezcompta", "read") || $user->hasRight("ezcompta", "bankrecord", "read") || $user->hasRight("ezcompta", "transfer")',
             'target'=>'',
             'user'=>0,
             'prefix' => '<span class="fas fa-book paddingright pictofixedwidth" style="color: #681bb5;"></span> '

@@ -84,7 +84,7 @@ $socid = GETPOSTINT('socid');
 if (!empty($user->socid) && $user->socid > 0) {
 	accessforbidden();
 }
-if (!$user->hasRight('ezcompta', 'read') && !$user->hasRight('ezcompta', 'bankrecord', 'read')) {
+if (!$user->hasRight('ezcompta', 'read') && !$user->hasRight('ezcompta', 'bankrecord', 'read') && !$user->hasRight('ezcompta', 'transfer')) {
 	accessforbidden();
 }
 
@@ -94,7 +94,7 @@ if (!$user->hasRight('ezcompta', 'read') && !$user->hasRight('ezcompta', 'bankre
 
 if ($action == "update_data"
 	&& isModEnabled("banking4dolibarr")
-	&& $user->hasRight('ezcompta', 'write')) {
+	&& $user->hasRight('ezcompta', 'transfer')) {
 	$sql = "INSERT INTO ".$db->prefix()."bank_import(id_account, record_type, label, record_type_origin, label_origin, comment, note, bdate,
                             vdate, date_scraped, original_amount, original_currency, amount_credit, amount_debit,
                             deleted_date, fk_duplicate_of, status, datec, tms, fk_user_author, fk_user_modif,
@@ -201,7 +201,7 @@ if (isModEnabled("banking4dolibarr")) {
 		print '<div class="info">'.$langs->trans('EzComptaPendingTransferNone').'</div>';
 	}
 
-	print dolGetButtonAction('', $langs->trans('EzComptaTransfertDataToNewBankTable'), 'default', $_SERVER["PHP_SELF"].'?action=update_data&token='.newToken(), '', $user->hasRight('ezcompta', 'write'));
+	print dolGetButtonAction('', $langs->trans('EzComptaTransfertDataToNewBankTable'), 'default', $_SERVER["PHP_SELF"].'?action=update_data&token='.newToken(), '', $user->hasRight('ezcompta', 'transfer'));
 }
 
 print '</div>';

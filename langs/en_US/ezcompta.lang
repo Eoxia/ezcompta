@@ -159,4 +159,5 @@ EzComptaWriteBankRecordRights=Create and update bank statements
 EzComptaValidateBankRecordRights=Validate bank statements
 EzComptaDeleteBankRecordRights=Delete bank statements
 EzComptaReadAccountingRights=Read EzCompta home and accounting chart treeview
-EzComptaWriteAccountingRights=Edit accounting chart and transfer bank entries in EzCompta
+EzComptaWriteAccountingRights=Edit accounting chart in EzCompta
+EzComptaTransferBankRecordsRights=Transfer bank entries in EzCompta
