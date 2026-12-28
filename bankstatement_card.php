@@ -922,6 +922,8 @@ if ($out_of_period_count > 0) {
 $can_add_or_edit = ($can_edit && $object->status != BankRecord::STATUS_VALIDATED);
 $can_add_lines = ($can_add_or_edit && !empty($allow_manual_lines));
 $can_delete_lines = ($can_delete && $object->status != BankRecord::STATUS_VALIDATED && (!empty($allow_manual_lines) || $num_lines > (int) $object->nb_operations));
+$show_actions_col = ($can_add_or_edit && (!empty($allow_manual_lines) || $can_delete_lines || $action == 'editline'));
+$total_cols = $show_actions_col ? 8 : 7;
 
 print '<div class="div-table-responsive-no-min">';
 
@@ -945,11 +947,11 @@ print '<th class="liste_titre width100">'.$langs->trans("Date").'</th>';
 print '<th class="liste_titre width100">'.$langs->trans("ValueDate").'</th>';
 print '<th class="liste_titre">'.$langs->trans("Label").'</th>';
 print '<th class="liste_titre">'.$langs->trans("IsoRef").'</th>';
-print '<th class="liste_titre">'.$langs->trans("Counterparty").'</th>';
 print '<th class="liste_titre right width100">'.$langs->trans("Debit").'</th>';
 print '<th class="liste_titre right width100">'.$langs->trans("Credit").'</th>';
-print '<th class="liste_titre center width100">'.$langs->trans("Status").'</th>';
-print '<th class="liste_titre center width100">'.$langs->trans("Action").'</th>';
+if ($show_actions_col) {
+	print '<th class="liste_titre center width100">'.$langs->trans("Action").'</th>';
+}
 print '</tr>';
 
 // Inline Add Line Row (when drafting, not in editline mode, and manual lines allowed)
@@ -961,17 +963,10 @@ if ($can_add_lines && $action != 'editline') {
 	print '<td class="nowrap">'.$form->selectDate($default_bdate, 'vdate', 0, 0, 0, '', 1, 0).'</td>';
 	print '<td><input type="text" name="label" class="centpercent" placeholder="'.$langs->trans("Label").'" required></td>';
 	print '<td><input type="text" name="end_to_end_id" class="width125" placeholder="EndToEndId / R&eacute;f"></td>';
-	print '<td><input type="text" name="counterparty_name" class="centpercent" placeholder="'.$langs->trans("Counterparty").'"></td>';
 	print '<td class="right"><input type="text" name="amount_debit" class="width75 right" placeholder="0.00"></td>';
 	print '<td class="right"><input type="text" name="amount_credit" class="width75 right" placeholder="0.00"></td>';
-	print '<td class="center">';
-	print '<select name="status" class="flat">';
-	print '<option value="0" selected>'.$langs->trans("BankLineNotReconciled").'</option>';
-	print '<option value="1">'.$langs->trans("BankLineReconciled").'</option>';
-	print '<option value="2">'.$langs->trans("Excluded").'</option>';
-	print '</select>';
-	print '</td>';
 	print '<td class="center nowrap">';
+	print '<input type="hidden" name="status" value="0">';
 	print '<input type="submit" class="button button-add" value="'.$langs->trans("Add").'">';
 	print '</td>';
 	print '</tr>';
@@ -989,19 +984,13 @@ if ($num_lines > 0) {
 			print '<td class="nowrap">'.$form->selectDate($line->vdate, 'vdate', 0, 0, 0, '', 1, 0).'</td>';
 			print '<td><input type="text" name="label" class="centpercent" value="'.dol_escape_htmltag($line->label).'" required></td>';
 			print '<td><input type="text" name="end_to_end_id" class="width125" value="'.dol_escape_htmltag((string) $line->end_to_end_id).'"></td>';
-			print '<td><input type="text" name="counterparty_name" class="centpercent" value="'.dol_escape_htmltag((string) $line->counterparty_name).'"></td>';
 			$deb_val = ($line->amount < 0) ? price2num(abs($line->amount)) : '';
 			$crd_val = ($line->amount > 0) ? price2num($line->amount) : '';
 			print '<td class="right"><input type="text" name="amount_debit" class="width75 right" value="'.$deb_val.'"></td>';
 			print '<td class="right"><input type="text" name="amount_credit" class="width75 right" value="'.$crd_val.'"></td>';
-			print '<td class="center">';
-			print '<select name="status" class="flat">';
-			print '<option value="0"'.($line->status == 0 ? ' selected' : '').'>'.$langs->trans("BankLineNotReconciled").'</option>';
-			print '<option value="1"'.($line->status == 1 ? ' selected' : '').'>'.$langs->trans("BankLineReconciled").'</option>';
-			print '<option value="2"'.($line->status == 2 ? ' selected' : '').'>'.$langs->trans("Excluded").'</option>';
-			print '</select>';
-			print '</td>';
 			print '<td class="center nowrap">';
+			print '<input type="hidden" name="counterparty_name" value="'.dol_escape_htmltag((string) $line->counterparty_name).'">';
+			print '<input type="hidden" name="status" value="'.((int) $line->status).'">';
 			print '<input type="submit" class="button button-save button-small" value="'.$langs->trans("Save").'"> ';
 			print '<a href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'" class="button button-cancel button-small">'.$langs->trans("Cancel").'</a>';
 			print '</td>';
@@ -1037,17 +1026,6 @@ if ($num_lines > 0) {
 				print '<span class="opacitymedium">&mdash;</span>';
 			}
 			print '</td>';
-			// Counterparty / Thirdparty
-			print '<td>';
-			if (!empty($line->counterparty_name)) {
-				print dol_escape_htmltag($line->counterparty_name);
-				if (!empty($line->counterparty_iban)) {
-					print '<div class="opacitymedium font-small">'.dol_escape_htmltag($line->counterparty_iban).'</div>';
-				}
-			} else {
-				print '<span class="opacitymedium">&mdash;</span>';
-			}
-			print '</td>';
 			// Debit
 			print '<td class="right nowrap">';
 			if ($line->amount < 0) {
@@ -1060,11 +1038,9 @@ if ($num_lines > 0) {
 				print '<span class="color-success bold">'.price($line->amount).'</span>';
 			}
 			print '</td>';
-			// Status
-			print '<td class="center nowrap">'.$line->getLibStatut(3).'</td>';
-			// Actions
-			print '<td class="center nowrap">';
-			if ($can_add_or_edit) {
+			// Actions (only when editable)
+			if ($show_actions_col) {
+				print '<td class="center nowrap">';
 				print '<a href="'.$_SERVER["PHP_SELF"]."?mainmenu=accountancy&id=".$object->id."&action=editline&lineid=".$line->id.'" class="editfielda paddingright" title="'.$langs->trans("Edit").'">';
 				print img_picto($langs->trans("Edit"), 'edit');
 				print '</a>';
@@ -1073,13 +1049,13 @@ if ($num_lines > 0) {
 					print img_picto($langs->trans("Delete"), 'delete');
 					print '</a>';
 				}
+				print '</td>';
 			}
-			print '</td>';
 			print '</tr>';
 		}
 	}
 } else {
-	print '<tr><td colspan="10" class="opacitymedium center paddingtop paddingbottom">'.$langs->trans("NoRecordFound").'</td></tr>';
+	print '<tr><td colspan="'.$total_cols.'" class="opacitymedium center paddingtop paddingbottom">'.$langs->trans("NoRecordFound").'</td></tr>';
 }
 
 // Table Footer (Totals)
@@ -1088,10 +1064,14 @@ $total_credit_calc = isset($stats['calculated_credit']) ? $stats['calculated_cre
 $net_balance_calc = $total_credit_calc - $total_debit_calc;
 
 print '<tr class="liste_total">';
-print '<td colspan="6" class="liste_total bold">'.$langs->trans("Total").' ('.$num_lines.' op.)</td>';
+print '<td colspan="5" class="liste_total bold">'.$langs->trans("Total").' ('.$num_lines.' op.) &mdash; ';
+print ($net_balance_calc >= 0 ? '<span class="color-success">+ '.price($net_balance_calc).'</span>' : '<span class="color-danger">- '.price(abs($net_balance_calc)).'</span>');
+print '</td>';
 print '<td class="liste_total right bold color-danger nowrap">- '.price($total_debit_calc).'</td>';
 print '<td class="liste_total right bold color-success nowrap">+ '.price($total_credit_calc).'</td>';
-print '<td colspan="2" class="liste_total center bold nowrap">'.($net_balance_calc >= 0 ? '<span class="color-success">+ '.price($net_balance_calc).'</span>' : '<span class="color-danger">- '.price(abs($net_balance_calc)).'</span>').'</td>';
+if ($show_actions_col) {
+	print '<td class="liste_total">&nbsp;</td>';
+}
 print '</tr>';
 
 print '</table>';
