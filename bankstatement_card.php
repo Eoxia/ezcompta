@@ -702,40 +702,6 @@ if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STAT
 	}
 	print '</td></tr>';
 
-	// Total Debit declared vs calculated
-	print '<tr><td>'.$langs->trans("TotalDebit").'</td><td class="right nowrap">';
-	if ($object->total_debit !== null) {
-		print '<span class="bold color-danger">- '.price($object->total_debit).'</span>';
-		$deb_diff = round((float) $object->total_debit - $calc_deb, 2);
-		print '<div class="opacitymedium font-small">('.$langs->trans("CalculatedFromLines").' : - '.price($calc_deb).') ';
-		if (abs($deb_diff) < 0.001) {
-			print '<span class="badge badge-status4"><span class="fas fa-check"></span></span>';
-		} else {
-			print '<span class="badge badge-status8 bold" title="'.dol_escape_htmltag($langs->trans("DeclaredVsCalculatedMismatch", price($deb_diff))).'">'.price($deb_diff).'</span>';
-		}
-		print '</div>';
-	} else {
-		print '<span class="opacitymedium">&mdash;</span> <span class="opacitymedium font-small">('.$langs->trans("CalculatedFromLines").' : - '.price($calc_deb).')</span>';
-	}
-	print '</td></tr>';
-
-	// Total Credit declared vs calculated
-	print '<tr><td>'.$langs->trans("TotalCredit").'</td><td class="right nowrap">';
-	if ($object->total_credit !== null) {
-		print '<span class="bold color-success">+ '.price($object->total_credit).'</span>';
-		$crd_diff = round((float) $object->total_credit - $calc_crd, 2);
-		print '<div class="opacitymedium font-small">('.$langs->trans("CalculatedFromLines").' : + '.price($calc_crd).') ';
-		if (abs($crd_diff) < 0.001) {
-			print '<span class="badge badge-status4"><span class="fas fa-check"></span></span>';
-		} else {
-			print '<span class="badge badge-status8 bold" title="'.dol_escape_htmltag($langs->trans("DeclaredVsCalculatedMismatch", price($crd_diff))).'">'.price($crd_diff).'</span>';
-		}
-		print '</div>';
-	} else {
-		print '<span class="opacitymedium">&mdash;</span> <span class="opacitymedium font-small">('.$langs->trans("CalculatedFromLines").' : + '.price($calc_crd).')</span>';
-	}
-	print '</td></tr>';
-
 	print '</table>';
 	print '</div>';
 
@@ -763,9 +729,36 @@ if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STAT
 	}
 	print '</td></tr>';
 
-	// Movements (Debit / Credit)
-	print '<tr><td>'.$langs->trans("Movements").'</td><td class="right nowrap">';
-	print '<span class="color-success bold">+ '.price($calc_crd).'</span> | <span class="color-danger bold">- '.price($calc_deb).'</span>';
+	// Credit Sum (Statement / Calculated)
+	print '<tr><td>'.$langs->trans("SumCreditStatementCalc").'</td><td class="right nowrap">';
+	if ($object->total_credit !== null) {
+		$crd_diff = round((float) $object->total_credit - $calc_crd, 2);
+		print '<span class="color-success bold">+ '.price($object->total_credit).'</span>';
+		print ' <span class="opacitymedium">/ + '.price($calc_crd).'</span> ';
+		if (abs($crd_diff) < 0.001) {
+			print '<span class="badge badge-status4"><span class="fas fa-check"></span></span>';
+		} else {
+			print '<span class="badge badge-status8 bold" title="'.dol_escape_htmltag($langs->trans("DeclaredVsCalculatedMismatch", price($crd_diff))).'">'.price($crd_diff).'</span>';
+		}
+	} else {
+		print '<span class="opacitymedium">&mdash; / </span><span class="color-success bold">+ '.price($calc_crd).'</span>';
+	}
+	print '</td></tr>';
+
+	// Debit Sum (Statement / Calculated)
+	print '<tr><td>'.$langs->trans("SumDebitStatementCalc").'</td><td class="right nowrap">';
+	if ($object->total_debit !== null) {
+		$deb_diff = round((float) $object->total_debit - $calc_deb, 2);
+		print '<span class="color-danger bold">- '.price($object->total_debit).'</span>';
+		print ' <span class="opacitymedium">/ - '.price($calc_deb).'</span> ';
+		if (abs($deb_diff) < 0.001) {
+			print '<span class="badge badge-status4"><span class="fas fa-check"></span></span>';
+		} else {
+			print '<span class="badge badge-status8 bold" title="'.dol_escape_htmltag($langs->trans("DeclaredVsCalculatedMismatch", price($deb_diff))).'">'.price($deb_diff).'</span>';
+		}
+	} else {
+		print '<span class="opacitymedium">&mdash; / </span><span class="color-danger bold">- '.price($calc_deb).'</span>';
+	}
 	print '</td></tr>';
 
 	// Bank external reference
