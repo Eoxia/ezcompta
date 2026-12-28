@@ -217,6 +217,24 @@ function ezcomptaPrintDragAndDropUploadScript()
 		background: #eef4fc;
 		color: #263c5c;
 	}
+	#bankstatement-documents table.liste td.tdoverflowmax500 {
+		max-width: none !important;
+		overflow: visible !important;
+		white-space: nowrap;
+	}
+	#bankstatement-documents table.liste td.tdoverflowmax500 > a:not(.pictopreview) {
+		display: inline-block;
+		max-width: clamp(160px, 24vw, 320px);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		vertical-align: middle;
+	}
+	#bankstatement-documents table.liste td.tdoverflowmax500 > a.pictopreview {
+		display: inline-block;
+		vertical-align: middle;
+		margin-left: 4px;
+	}
 	</style>';
 	print '<script>
 	jQuery(function($) {
