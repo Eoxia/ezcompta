@@ -78,6 +78,16 @@ class BankRecord extends CommonObject
 	 */
 	public $specimen = 0;
 
+	/**
+	 * @var array<string,array{type:string,label?:string,enabled?:string|int,position?:int,notnull?:int,visible?:int}> Minimal field descriptors required by Dolibarr ActionComm/show_actions_done
+	 */
+	public $fields = array(
+		'rowid'   => array('type' => 'integer', 'label' => 'TechnicalID', 'enabled' => 1, 'position' => 1, 'notnull' => 1, 'visible' => 0),
+		'ref'     => array('type' => 'varchar(128)', 'label' => 'Ref', 'enabled' => 1, 'position' => 10, 'notnull' => 1, 'visible' => 1),
+		'fk_bank' => array('type' => 'integer', 'label' => 'BankAccount', 'enabled' => 1, 'position' => 20, 'notnull' => 1, 'visible' => 1),
+		'status'  => array('type' => 'integer', 'label' => 'Status', 'enabled' => 1, 'position' => 100, 'notnull' => 1, 'visible' => 1),
+	);
+
 	const STATUS_DRAFT = 0;
 	const STATUS_VALIDATED = 1;
 	const STATUS_RECONCILED = 2;
@@ -362,6 +372,15 @@ class BankRecord extends CommonObject
 			$this->id = $this->db->last_insert_id(MAIN_DB_PREFIX.$this->table_element);
 			$this->rowid = $this->id;
 
+			if (!$notrigger) {
+				$result = $this->call_trigger('BANKRECORD_CREATE', $user);
+				if ($result < 0) {
+					$error++;
+				}
+			}
+		}
+
+		if (!$error) {
 			$this->db->commit();
 			return $this->id;
 		} else {
@@ -461,6 +480,8 @@ class BankRecord extends CommonObject
 		$sql .= "nb_operations = ".($this->nb_operations !== null && $this->nb_operations !== '' ? ((int) $this->nb_operations) : "NULL").", ";
 		$sql .= "status = ".((int) $this->status).", ";
 		$sql .= "fk_user_modif = ".((int) $this->fk_user_modif).", ";
+		$sql .= "date_valid = ".(!empty($this->date_valid) ? "'".$this->db->idate($this->date_valid)."'" : "NULL").", ";
+		$sql .= "fk_user_valid = ".(!empty($this->fk_user_valid) ? ((int) $this->fk_user_valid) : "NULL").", ";
 		$sql .= "note = ".(!empty($this->note_private) ? "'".$this->db->escape($this->note_private)."'" : "NULL").", ";
 		$sql .= "note_private = ".(!empty($this->note_private) ? "'".$this->db->escape($this->note_private)."'" : "NULL").", ";
 		$sql .= "note_public = ".(!empty($this->note_public) ? "'".$this->db->escape($this->note_public)."'" : "NULL").", ";
@@ -472,6 +493,12 @@ class BankRecord extends CommonObject
 		dol_syslog(__METHOD__, LOG_DEBUG);
 		$resql = $this->db->query($sql);
 		if ($resql) {
+			if (!$notrigger) {
+				$result = $this->call_trigger('BANKRECORD_MODIFY', $user);
+				if ($result < 0) {
+					return -1;
+				}
+			}
 			return 1;
 		} else {
 			$this->error = $this->db->lasterror();
@@ -491,29 +518,43 @@ class BankRecord extends CommonObject
 		$this->db->begin();
 
 		$id = (int) $this->id;
+		$error = 0;
 
-		// Remove lines entered exclusively for this official statement (no imported source)
-		$sql = "DELETE FROM ".MAIN_DB_PREFIX."bank_import WHERE fk_bank_record_statement = ".$id." AND fk_bank_record_import IS NULL";
-		$this->db->query($sql);
+		if (!$notrigger) {
+			$result = $this->call_trigger('BANKRECORD_DELETE', $user);
+			if ($result < 0) {
+				$error++;
+			}
+		}
 
-		// Remove un-reconciled lines imported exclusively for this import record
-		$sql = "DELETE FROM ".MAIN_DB_PREFIX."bank_import WHERE fk_bank_record_import = ".$id." AND fk_bank_record_statement IS NULL";
-		$this->db->query($sql);
+		if (!$error) {
+			// Remove lines entered exclusively for this official statement (no imported source)
+			$sql = "DELETE FROM ".MAIN_DB_PREFIX."bank_import WHERE fk_bank_record_statement = ".$id." AND fk_bank_record_import IS NULL";
+			$this->db->query($sql);
 
-		// Detach lines that still belong to another record
-		$sql = "UPDATE ".MAIN_DB_PREFIX."bank_import SET fk_bank_record_statement = NULL WHERE fk_bank_record_statement = ".$id;
-		$this->db->query($sql);
+			// Remove un-reconciled lines imported exclusively for this import record
+			$sql = "DELETE FROM ".MAIN_DB_PREFIX."bank_import WHERE fk_bank_record_import = ".$id." AND fk_bank_record_statement IS NULL";
+			$this->db->query($sql);
 
-		$sql = "UPDATE ".MAIN_DB_PREFIX."bank_import SET fk_bank_record_import = NULL WHERE fk_bank_record_import = ".$id;
-		$this->db->query($sql);
+			// Detach lines that still belong to another record
+			$sql = "UPDATE ".MAIN_DB_PREFIX."bank_import SET fk_bank_record_statement = NULL WHERE fk_bank_record_statement = ".$id;
+			$this->db->query($sql);
 
-		$sql = "DELETE FROM ".MAIN_DB_PREFIX.$this->table_element." WHERE rowid = ".$id;
-		$resql = $this->db->query($sql);
-		if ($resql) {
+			$sql = "UPDATE ".MAIN_DB_PREFIX."bank_import SET fk_bank_record_import = NULL WHERE fk_bank_record_import = ".$id;
+			$this->db->query($sql);
+
+			$sql = "DELETE FROM ".MAIN_DB_PREFIX.$this->table_element." WHERE rowid = ".$id;
+			$resql = $this->db->query($sql);
+			if (!$resql) {
+				$this->error = $this->db->lasterror();
+				$error++;
+			}
+		}
+
+		if (!$error) {
 			$this->db->commit();
 			return 1;
 		} else {
-			$this->error = $this->db->lasterror();
 			$this->db->rollback();
 			return -1;
 		}
@@ -793,10 +834,11 @@ class BankRecord extends CommonObject
 	/**
 	 * Validate bank record
 	 *
-	 * @param  User $user User that validates
-	 * @return int        Return integer <0 if KO, >0 if OK
+	 * @param  User $user      User that validates
+	 * @param  int  $notrigger 0=launch triggers, 1=disable
+	 * @return int             Return integer <0 if KO, >0 if OK
 	 */
-	public function validate(User $user)
+	public function validate(User $user, $notrigger = 0)
 	{
 		global $langs;
 
@@ -827,21 +869,66 @@ class BankRecord extends CommonObject
 		$this->status = self::STATUS_VALIDATED;
 		$this->date_valid = dol_now();
 		$this->fk_user_valid = $user->id;
-		return $this->update($user);
+		$res = $this->update($user, 1);
+		if ($res > 0 && !$notrigger) {
+			$trigres = $this->call_trigger('BANKRECORD_VALIDATE', $user);
+			if ($trigres < 0) {
+				return -1;
+			}
+		}
+		return $res;
 	}
 
 	/**
 	 * Re-open bank record to draft status
 	 *
-	 * @param  User $user User that re-opens
-	 * @return int        Return integer <0 if KO, >0 if OK
+	 * @param  User $user      User that re-opens
+	 * @param  int  $notrigger 0=launch triggers, 1=disable
+	 * @return int             Return integer <0 if KO, >0 if OK
 	 */
-	public function reopen(User $user)
+	public function reopen(User $user, $notrigger = 0)
 	{
 		$this->status = self::STATUS_DRAFT;
 		$this->date_valid = null;
 		$this->fk_user_valid = null;
-		return $this->update($user);
+		$res = $this->update($user, 1);
+		if ($res > 0 && !$notrigger) {
+			$trigres = $this->call_trigger('BANKRECORD_REOPEN', $user);
+			if ($trigres < 0) {
+				return -1;
+			}
+		}
+		return $res;
+	}
+
+	/**
+	 * Load the info information in the object
+	 *
+	 * @param  int  $id ID of object
+	 * @return void
+	 */
+	public function info($id)
+	{
+		$sql = "SELECT rowid, date_creation as datec, tms as datem, date_valid as datev, fk_user_author, fk_user_modif, fk_user_valid";
+		$sql .= " FROM ".MAIN_DB_PREFIX.$this->table_element;
+		$sql .= " WHERE rowid = ".((int) $id);
+
+		$result = $this->db->query($sql);
+		if ($result) {
+			if ($this->db->num_rows($result)) {
+				$obj = $this->db->fetch_object($result);
+				$this->id = (int) $obj->rowid;
+				$this->user_creation_id = !empty($obj->fk_user_author) ? (int) $obj->fk_user_author : null;
+				$this->user_modification_id = !empty($obj->fk_user_modif) ? (int) $obj->fk_user_modif : null;
+				$this->user_validation_id = !empty($obj->fk_user_valid) ? (int) $obj->fk_user_valid : null;
+				$this->date_creation = $this->db->jdate($obj->datec);
+				$this->date_modification = empty($obj->datem) ? '' : $this->db->jdate($obj->datem);
+				$this->date_validation = empty($obj->datev) ? '' : $this->db->jdate($obj->datev);
+			}
+			$this->db->free($result);
+		} else {
+			dol_print_error($this->db);
+		}
 	}
 
 	/**

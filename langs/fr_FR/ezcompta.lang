@@ -137,3 +137,9 @@ ErrorLinesCountMismatchWithNbOperations=Impossible de valider le relevé : le no
 EZCOMPTA_BANKSTATEMENT_ALLOW_MANUAL_LINES=Autoriser l'ajout et la suppression manuels de lignes de relevé
 EZCOMPTA_BANKSTATEMENT_ALLOW_MANUAL_LINESTooltip=Par défaut (Non), le relevé contient exactement le nombre d'opérations défini sur le relevé certifié. Si activé (Oui), vous pouvez ajouter ou supprimer des lignes manuellement sur les relevés en brouillon.
 
+BankRecordCreatedInDolibarr=Relevé bancaire %s créé
+BankRecordModifiedInDolibarr=Relevé bancaire %s modifié
+BankRecordValidatedInDolibarr=Relevé bancaire %s validé
+BankRecordReopenedInDolibarr=Relevé bancaire %s rouvert en brouillon
+BankRecordDeletedInDolibarr=Relevé bancaire %s supprimé
+BankRecordAutoLinkInDolibarr=Lignes importées rattachées au relevé bancaire %s

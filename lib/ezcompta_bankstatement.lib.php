@@ -37,7 +37,7 @@ function bankstatementPrepareHead($object)
 	$showtabofpagecontact = 0;
 	$showtabofpagenote = 1;
 	$showtabofpagedocument = 1;
-	$showtabofpageagenda = 0;
+	$showtabofpageagenda = 1;
 
 	$h = 0;
 	$head = array();
@@ -82,8 +82,27 @@ function bankstatementPrepareHead($object)
 	}
 
 	if ($showtabofpageagenda) {
-		$head[$h][0] = dol_buildpath("/ezcompta/bankstatement_agenda.php", 1).'?id='.$object->id;
+		require_once DOL_DOCUMENT_ROOT.'/core/lib/functions2.lib.php';
+		$nbEvent = 0;
+		if (isModEnabled('agenda')) {
+			$sql = "SELECT COUNT(id) as nb FROM ".MAIN_DB_PREFIX."actioncomm";
+			$sql .= " WHERE fk_element = ".((int) $object->id);
+			$sql .= " AND elementtype IN ('".$db->escape($object->element.'@'.$object->module)."', '".$db->escape($object->element)."')";
+			$sql .= " AND entity IN (".getEntity('agenda').")";
+			$resql = $db->query($sql);
+			if ($resql) {
+				$obj = $db->fetch_object($resql);
+				if ($obj) {
+					$nbEvent = (int) $obj->nb;
+				}
+				$db->free($resql);
+			}
+		}
+		$head[$h][0] = dol_buildpath("/ezcompta/bankstatement_agenda.php", 1).'?mainmenu=accountancy&id='.$object->id;
 		$head[$h][1] = $langs->trans("Events");
+		if ($nbEvent > 0) {
+			$head[$h][1] .= '<span class="badge marginleftonlyshort">'.$nbEvent.'</span>';
+		}
 		$head[$h][2] = 'agenda';
 		$h++;
 	}

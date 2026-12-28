@@ -72,6 +72,7 @@ require_once DOL_DOCUMENT_ROOT.'/core/lib/images.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/date.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/compta/bank/class/account.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.formfile.class.php';
+require_once DOL_DOCUMENT_ROOT.'/core/class/html.formactions.class.php';
 dol_include_once('/ezcompta/class/bankrecord.class.php');
 dol_include_once('/ezcompta/class/bankrecordline.class.php');
 dol_include_once('/ezcompta/lib/ezcompta_bankstatement.lib.php');
@@ -200,6 +201,10 @@ if ($action == 'add' && $can_edit) {
 if ($action == 'auto_link' && $can_edit && $object->status == BankRecord::STATUS_DRAFT) {
 	$nb_linked = $object->auto_link_lines();
 	if ($nb_linked >= 0) {
+		if ($nb_linked > 0) {
+			$object->context['actionmsg'] = $langs->transnoentities("LinesLinkedCount", $nb_linked);
+			$object->call_trigger('BANKRECORD_AUTOLINK', $user);
+		}
 		setEventMessages($langs->trans("LinesLinkedCount", $nb_linked), null, 'mesgs');
 	} else {
 		setEventMessages($object->error, $object->errors, 'errors');
@@ -1086,16 +1091,25 @@ if ($can_add_or_edit && ($can_add_lines || $action == 'editline')) {
 
 print '</div>';
 
-// Standard Dolibarr Linked Documents + Drag & Drop
+// Standard Dolibarr Linked Documents + Drag & Drop + Linked Events
 $filearray = dol_dir_list($upload_dir, "files", 0, '', '(\.meta|_preview.*\.png)$', $sortfield, (strtolower($sortorder) == 'desc' ? SORT_DESC : SORT_ASC), 1);
 $modulepart = 'bank';
 $param = '&mainmenu=accountancy&id='.$object->id;
 $moreparam = '&mainmenu=accountancy';
 $relativepathwithnofile = $object->fk_bank.'/statement/'.$object->id.'/';
+print '<div class="fichecenter"><div class="fichehalfleft">';
 print '<div id="bankstatement-documents" class="margintoponly">';
 include DOL_DOCUMENT_ROOT.'/core/tpl/document_actions_post_headers.tpl.php';
 ezcomptaPrintDragAndDropUploadScript();
 print '</div>';
+print '</div><div class="fichehalfright">';
+if (isModEnabled('agenda') && ($user->hasRight('agenda', 'myactions', 'read') || $user->hasRight('agenda', 'allactions', 'read'))) {
+	$MAXEVENT = 10;
+	$morehtmlcenter = dolGetButtonTitle($langs->trans('SeeAll'), '', 'fa fa-bars imgforviewmode', dol_buildpath('/ezcompta/bankstatement_agenda.php', 1).'?mainmenu=accountancy&id='.$object->id);
+	$formactions = new FormActions($db);
+	$formactions->showactions($object, $object->element.'@'.$object->module, 0, 1, '', $MAXEVENT, 'mainmenu=accountancy', $morehtmlcenter);
+}
+print '</div></div>';
 
 llxFooter();
 $db->close();

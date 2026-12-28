@@ -94,7 +94,7 @@ class ModEzCompta extends DolibarrModules
         //                          'workflow' => array('WORKFLOW_MODULE1_YOURACTIONTYPE_MODULE2'=>array('enabled'=>'! empty($conf->module1->enabled) && ! empty($conf->module2->enabled)', 'picto'=>'yourpicto@ezcompta')) // Set here all workflow context managed by module
         //                        );
         $this->module_parts = array(
-            'triggers' => 0,
+            'triggers' => 1,
             'login' => 0,
             'substitutions' => 0,
             'menus' => 0,

@@ -136,3 +136,9 @@ ErrorLinesCountMismatchWithNbOperations=Cannot validate bank statement: The numb
 EZCOMPTA_BANKSTATEMENT_ALLOW_MANUAL_LINES=Allow manual addition and deletion of statement lines
 EZCOMPTA_BANKSTATEMENT_ALLOW_MANUAL_LINESTooltip=By default (No), the statement contains exactly the number of operations defined on the certified statement. If enabled (Yes), you can manually add or delete lines on draft statements.
 
+BankRecordCreatedInDolibarr=Bank statement %s created
+BankRecordModifiedInDolibarr=Bank statement %s modified
+BankRecordValidatedInDolibarr=Bank statement %s validated
+BankRecordReopenedInDolibarr=Bank statement %s reopened to draft
+BankRecordDeletedInDolibarr=Bank statement %s deleted
+BankRecordAutoLinkInDolibarr=Imported lines linked to bank statement %s
