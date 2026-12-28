@@ -152,6 +152,7 @@ class EzCompta /*extends Commonobject*/
 	{
 		$sql = "SELECT MAX(LENGTH(account_number)) as max FROM ".MAIN_DB_PREFIX.$this->table_accountingaccount;
 		$sql .= " WHERE fk_pcg_version = '".$this->db->escape($pcgVersion)."'";
+		$sql .= " AND account_number REGEXP '^[0-9]+$'";
 		$res = $this->db->query($sql);
 		if (!$res) {
 			$this->error = $langs->trans('ErrorSQL');
@@ -159,10 +160,11 @@ class EzCompta /*extends Commonobject*/
 		}
 
 		$obj = $this->db->fetch_object($res);
-		if (($obj->max + 1) > $this->maximumDepth) {
-			$this->maximumDepth = $obj->max + 1;
+		$maxlen = ($obj && $obj->max !== null) ? (int) $obj->max : $this->maximumDepth;
+		if (($maxlen + 1) > $this->maximumDepth) {
+			$this->maximumDepth = $maxlen + 1;
 		}
-		return $obj->max;
+		return $maxlen;
 	}
 
 	/**
