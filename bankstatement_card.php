@@ -91,6 +91,7 @@ $confirm = GETPOST('confirm', 'alpha');
 $lineid = GETPOSTINT('lineid');
 
 $can_edit = $user->hasRight('ezcompta', 'bankrecord', 'write');
+$can_validate = $user->hasRight('ezcompta', 'bankrecord', 'validate');
 $can_delete = $user->hasRight('ezcompta', 'bankrecord', 'delete');
 $allow_manual_lines = getDolGlobalInt('EZCOMPTA_BANKSTATEMENT_ALLOW_MANUAL_LINES', 0);
 
@@ -262,7 +263,7 @@ if ($action == 'auto_link' && $can_edit && $object->status == BankRecord::STATUS
 }
 
 // Action: Validate statement
-if ($action == 'confirm_validate' && $confirm == 'yes' && $can_edit) {
+if ($action == 'confirm_validate' && $confirm == 'yes' && $can_validate) {
 	$object->fetch_lines();
 	$nb_lines = count($object->lines);
 	if ($object->nb_operations !== null && $object->nb_operations > 0 && $nb_lines != $object->nb_operations) {
@@ -282,7 +283,7 @@ if ($action == 'confirm_validate' && $confirm == 'yes' && $can_edit) {
 }
 
 // Action: Reopen statement
-if ($action == 'confirm_reopen' && $confirm == 'yes' && $can_edit) {
+if ($action == 'confirm_reopen' && $confirm == 'yes' && $can_validate) {
 	$res = $object->reopen($user);
 	if ($res > 0) {
 		setEventMessages($langs->trans("RecordSaved"), null, 'mesgs');
@@ -650,15 +651,15 @@ $title = $langs->trans("BankStatement")." - ".dol_escape_htmltag($object->ref);
 llxHeader('', $title, '', '', 0, 0, '', '', '', 'mod-ezcompta page-bankstatement-card');
 
 // Confirmation modals
-if ($action == 'validate') {
+if ($action == 'validate' && $can_validate) {
 	if (!$lines_count_matches) {
 		setEventMessages($warn_msg, null, 'warnings');
 	} else {
 		print $form->formconfirm($_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id, $langs->trans('Validate'), $langs->trans('ConfirmValidateBankStatement'), 'confirm_validate', '', 0, 1);
 	}
-} elseif ($action == 'reopen') {
+} elseif ($action == 'reopen' && $can_validate) {
 	print $form->formconfirm($_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id, $langs->trans('ReOpen'), $langs->trans('ConfirmReopenBankStatement'), 'confirm_reopen', '', 0, 1);
-} elseif ($action == 'delete') {
+} elseif ($action == 'delete' && $can_delete) {
 	print $form->formconfirm($_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id, $langs->trans('DeleteBankStatement'), $langs->trans('ConfirmDeleteObject'), 'confirm_delete', '', 0, 1);
 } elseif ($action == 'ask_deleteline') {
 	print $form->formconfirm($_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&lineid='.$lineid, $langs->trans('DeleteLine'), $langs->trans('ConfirmDeleteLine'), 'confirm_deleteline', '', 0, 1);
@@ -934,12 +935,15 @@ if ($can_edit && $object->status != BankRecord::STATUS_VALIDATED && $action != '
 
 if ($can_edit && $object->status == BankRecord::STATUS_DRAFT) {
 	print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=auto_link&token='.newToken().'">'.$langs->trans("AutoLinkImportedLines").'</a>';
+}
+
+if ($can_validate && $object->status == BankRecord::STATUS_DRAFT) {
 	if ($lines_count_matches) {
 		print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=validate">'.$langs->trans("Validate").'</a>';
 	} else {
 		print '<a class="butActionRefused classfortooltip" href="#" title="'.dol_escape_htmltag($warn_msg).'">'.$langs->trans("Validate").'</a>';
 	}
-} elseif ($can_edit && $object->status == BankRecord::STATUS_VALIDATED) {
+} elseif ($can_validate && $object->status == BankRecord::STATUS_VALIDATED) {
 	print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=reopen">'.$langs->trans("ReOpen").'</a>';
 }
 

@@ -243,6 +243,14 @@ class ModEzCompta extends DolibarrModules
         $this->rights[$r][4] = 'write';
         $r++;
 
+        $this->rights[$r][0] = $this->numero . sprintf("%02d", $r + 1);
+        $this->rights[$r][1] = 'EzComptaValidateBankRecordRights';
+        $this->rights[$r][2] = 'w';
+        $this->rights[$r][3] = 0;
+        $this->rights[$r][4] = 'bankrecord';
+        $this->rights[$r][5] = 'validate';
+        $r++;
+
         // Main menu entries
         $this->menu = array();          // List of menus to add
         $r=0;
