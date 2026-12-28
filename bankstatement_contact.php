@@ -60,7 +60,7 @@ if (!$res) {
 
 require_once DOL_DOCUMENT_ROOT.'/contact/class/contact.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.formcompany.class.php';
-dol_include_once('/ezcompta/class/bankstatement.class.php');
+dol_include_once('/ezcompta/class/bankrecord.class.php');
 dol_include_once('/ezcompta/lib/ezcompta_bankstatement.lib.php');
 
 /**
@@ -81,7 +81,7 @@ $socid  = GETPOSTINT('socid');
 $action = GETPOST('action', 'aZ09');
 
 // Initialize a technical objects
-$object = new BankStatement($db);
+$object = new BankRecord($db);
 $extrafields = new ExtraFields($db);
 $diroutputmassaction = $conf->ezcompta->dir_output.'/temp/massgeneration/'.$user->id;
 $hookmanager->initHooks(array($object->element.'contact', 'globalcard')); // Note that conf->hooks_modules contains array
@@ -91,16 +91,9 @@ $extrafields->fetch_name_optionals_label($object->table_element);
 // Load object
 include DOL_DOCUMENT_ROOT.'/core/actions_fetchobject.inc.php'; // Must be 'include', not 'include_once'. Include fetch and fetch_thirdparty but not fetch_optionals
 
-// There is several ways to check permission.
-// Set $enablepermissioncheck to 1 to enable a minimum low level of checks
-$enablepermissioncheck = getDolGlobalInt('EZCOMPTA_ENABLE_PERMISSION_CHECK');
-if ($enablepermissioncheck) {
-	$permissiontoread = $user->hasRight('ezcompta', 'bankstatement', 'read');
-	$permissiontoadd = $user->hasRight('ezcompta', 'bankstatement', 'write');
-} else {
-	$permissiontoread = 1;
-	$permissiontoadd = 1;
-}
+// Security permissions aligned with modEzCompta
+$permissiontoread = $user->hasRight('ezcompta', 'bankrecord', 'read');
+$permissiontoadd = $user->hasRight('ezcompta', 'bankrecord', 'write');
 
 // Security check (enable the most restrictive one)
 //if ($user->socid > 0) accessforbidden();

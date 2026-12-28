@@ -42,8 +42,10 @@ $res=0;
 if (! $res && file_exists("../main.inc.php")): $res=@include '../main.inc.php'; endif;
 if (! $res && file_exists("../../main.inc.php")): $res=@include '../../main.inc.php'; endif;
 
-// Protection if external user
-if ($user->socid > 0): accessforbidden(); endif;
+// Security check
+if ($user->socid > 0 || !$user->hasRight('ezcompta', 'read')) {
+	accessforbidden();
+}
 
 require_once DOL_DOCUMENT_ROOT.'/accountancy/class/accountancysystem.class.php';
 require_once DOL_DOCUMENT_ROOT.'/accountancy/class/accountingaccount.class.php';
@@ -90,9 +92,9 @@ $currentGroup = isset($firstLevel[$startwith]) ? $firstLevel[$startwith] : array
 // Get maximum length for this accounting system
 $maxNumberAccountingAccounts = $ezcompta->getMaximumLengthForAccountingAccounts($accountancySystem->pcg_version);
 
-//
-$permissiontoadd = $user->hasRight('accounting', 'chartofaccount');
-$permissiontodelete = $user->hasRight('accounting', 'chartofaccount');
+// Permissions
+$permissiontoadd = $user->hasRight('ezcompta', 'write');
+$permissiontodelete = $user->hasRight('ezcompta', 'write');
 
 /*******************************************************************
 * ACTIONS

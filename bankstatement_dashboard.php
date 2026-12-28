@@ -77,7 +77,7 @@ dol_include_once('/ezcompta/lib/ezcompta.lib.php');
 dol_include_once('/ezcompta/lib/ezcompta_bankstatement.lib.php');
 
 // Security check
-if (!$user->hasRight('banque', 'lire') && !$user->hasRight('banque', 'read')) {
+if (!$user->hasRight('ezcompta', 'bankrecord', 'read')) {
 	accessforbidden();
 }
 
@@ -141,7 +141,7 @@ $last_dt = $fiscal_periods[11]['dt_end'];
  */
 
 // Action: Manual creation or edition of a statement
-if ($action == 'save_statement' && ($user->hasRight('banque', 'modifier') || $user->hasRight('banque', 'write'))) {
+if ($action == 'save_statement' && $user->hasRight('ezcompta', 'bankrecord', 'write')) {
 	$record_id = GETPOSTINT('record_id');
 	$ref = GETPOST('ref', 'alphanohtml');
 	$dt_from = GETPOSTDATE('dt_from', '12:00:00', 'tzuserrel');
@@ -196,7 +196,7 @@ if ($action == 'save_statement' && ($user->hasRight('banque', 'modifier') || $us
 }
 
 // Action: Quick PDF upload on a specific month row
-if ($action == 'upload_pdf_month' && ($user->hasRight('banque', 'modifier') || $user->hasRight('banque', 'write'))) {
+if ($action == 'upload_pdf_month' && $user->hasRight('ezcompta', 'bankrecord', 'write')) {
 	if (!empty($_FILES['statement_pdf']['tmp_name'])) {
 		$tmp_file = $_FILES['statement_pdf']['tmp_name'];
 
@@ -253,7 +253,7 @@ if ($action == 'upload_pdf_month' && ($user->hasRight('banque', 'modifier') || $
 }
 
 // Action: Delete statement
-if ($action == 'delete_statement' && ($user->hasRight('banque', 'supprimer') || $user->hasRight('banque', 'delete'))) {
+if ($action == 'delete_statement' && $user->hasRight('ezcompta', 'bankrecord', 'delete')) {
 	$record_id = GETPOSTINT('record_id');
 	if ($record_id > 0) {
 		$record = new BankRecord($db);
@@ -613,18 +613,22 @@ foreach ($fiscal_periods as $period) {
 		print '</a> ';
 
 		// Edit button
-		$nb_ops_val = $rec->nb_operations !== null ? $rec->nb_operations : (isset($stats['nb_operations']) ? $stats['nb_operations'] : '');
-		$tot_debit_val = $rec->total_debit !== null ? price2num($rec->total_debit) : '';
-		$tot_credit_val = $rec->total_credit !== null ? price2num($rec->total_credit) : '';
-		print '<button type="button" class="button button-small" title="'.$langs->trans("Edit").'" onclick="openEditModal('.$rec->id.', \''.dol_escape_js($rec->ref).'\', \''.dol_print_date($rec->dt_from, 'day').'\', \''.dol_print_date($rec->dt_to, 'day').'\', \''.price2num($rec->opening_balance).'\', \''.price2num($rec->closing_balance).'\', \''.$nb_ops_val.'\', \''.$tot_debit_val.'\', \''.$tot_credit_val.'\');">';
-		print '<span class="fas fa-edit"></span>';
-		print '</button> ';
+		if ($user->hasRight('ezcompta', 'bankrecord', 'write')) {
+			$nb_ops_val = $rec->nb_operations !== null ? $rec->nb_operations : (isset($stats['nb_operations']) ? $stats['nb_operations'] : '');
+			$tot_debit_val = $rec->total_debit !== null ? price2num($rec->total_debit) : '';
+			$tot_credit_val = $rec->total_credit !== null ? price2num($rec->total_credit) : '';
+			print '<button type="button" class="button button-small" title="'.$langs->trans("Edit").'" onclick="openEditModal('.$rec->id.', \''.dol_escape_js($rec->ref).'\', \''.dol_print_date($rec->dt_from, 'day').'\', \''.dol_print_date($rec->dt_to, 'day').'\', \''.price2num($rec->opening_balance).'\', \''.price2num($rec->closing_balance).'\', \''.$nb_ops_val.'\', \''.$tot_debit_val.'\', \''.$tot_credit_val.'\');">';
+			print '<span class="fas fa-edit"></span>';
+			print '</button> ';
+		}
 
 		// Delete button
-		print '<a href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&action=delete_statement&record_id='.$rec->id.'&account_id='.$account_id.'&year='.$year.'&token='.newToken().'" class="button button-small" title="'.$langs->trans("Delete").'" onclick="return confirm(\'Voulez-vous supprimer ce relevé ?\');">';
-		print '<span class="fas fa-trash"></span>';
-		print '</a>';
-	} else {
+		if ($user->hasRight('ezcompta', 'bankrecord', 'delete')) {
+			print '<a href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&action=delete_statement&record_id='.$rec->id.'&account_id='.$account_id.'&year='.$year.'&token='.newToken().'" class="button button-small" title="'.$langs->trans("Delete").'" onclick="return confirm(\'Voulez-vous supprimer ce relevé ?\');">';
+			print '<span class="fas fa-trash"></span>';
+			print '</a>';
+		}
+	} elseif ($user->hasRight('ezcompta', 'bankrecord', 'write')) {
 		// Create or Quick upload PDF for this period
 		print '<a href="'.$create_month_url.'" class="button button-small" title="'.$langs->trans("NewBankStatement").'">';
 		print '<span class="fas fa-plus"></span>';

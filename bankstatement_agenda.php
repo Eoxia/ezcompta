@@ -145,9 +145,9 @@ if ($id > 0 || !empty($ref)) {
 	$upload_dir = $conf->bank->dir_output.'/'.$object->fk_bank.'/statement/'.$object->id;
 }
 
-// Security permissions aligned with bankstatement_card.php
-$permissiontoread = ($user->hasRight('banque', 'lire') || $user->hasRight('banque', 'read'));
-$permissiontoadd = ($user->hasRight('banque', 'modifier') || $user->hasRight('banque', 'write'));
+// Security permissions aligned with modEzCompta
+$permissiontoread = $user->hasRight('ezcompta', 'bankrecord', 'read');
+$permissiontoadd = $user->hasRight('ezcompta', 'bankrecord', 'write');
 
 // Security check (enable the most restrictive one)
 //if ($user->socid > 0) accessforbidden();

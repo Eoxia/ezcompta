@@ -55,7 +55,7 @@ if (!$res && file_exists("../../../main.inc.php")) {
 if (!$res) {
 	die("Include of main fails");
 }
-dol_include_once('/ezcompta/class/bankstatement.class.php');
+dol_include_once('/ezcompta/class/bankrecord.class.php');
 
 /**
  * @var Conf $conf
@@ -70,11 +70,10 @@ $objectId = GETPOST('objectId', 'aZ09');
 $field = GETPOST('field', 'aZ09');
 $value = GETPOST('value', 'aZ09');
 
-// @phan-suppress-next-line PhanUndeclaredClass
-$object = new BankStatement($db);
+$object = new BankRecord($db);
 
 // Security check
-if (!$user->hasRight('ezcompta', 'bankstatement', 'write')) {
+if (!$user->hasRight('ezcompta', 'bankrecord', 'write')) {
 	accessforbidden();
 }
 

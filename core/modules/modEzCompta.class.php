@@ -205,11 +205,43 @@ class ModEzCompta extends DolibarrModules
         $this->rights = array();        // Permission array used by this module
         $r=0;
 
-        //$this->rights[$r][0] = $this->numero . sprintf("%02d", $r + 1);
-        //$this->rights[$r][1] = 'CryptoExplorerReadRights';
-        //$this->rights[$r][4] = 'transactions';
-        //$this->rights[$r][5] = 'read';
-        //$r++;
+        $this->rights[$r][0] = $this->numero . sprintf("%02d", $r + 1);
+        $this->rights[$r][1] = 'EzComptaReadBankRecordRights';
+        $this->rights[$r][2] = 'r';
+        $this->rights[$r][3] = 0;
+        $this->rights[$r][4] = 'bankrecord';
+        $this->rights[$r][5] = 'read';
+        $r++;
+
+        $this->rights[$r][0] = $this->numero . sprintf("%02d", $r + 1);
+        $this->rights[$r][1] = 'EzComptaWriteBankRecordRights';
+        $this->rights[$r][2] = 'w';
+        $this->rights[$r][3] = 0;
+        $this->rights[$r][4] = 'bankrecord';
+        $this->rights[$r][5] = 'write';
+        $r++;
+
+        $this->rights[$r][0] = $this->numero . sprintf("%02d", $r + 1);
+        $this->rights[$r][1] = 'EzComptaDeleteBankRecordRights';
+        $this->rights[$r][2] = 'd';
+        $this->rights[$r][3] = 0;
+        $this->rights[$r][4] = 'bankrecord';
+        $this->rights[$r][5] = 'delete';
+        $r++;
+
+        $this->rights[$r][0] = $this->numero . sprintf("%02d", $r + 1);
+        $this->rights[$r][1] = 'EzComptaReadAccountingRights';
+        $this->rights[$r][2] = 'r';
+        $this->rights[$r][3] = 0;
+        $this->rights[$r][4] = 'read';
+        $r++;
+
+        $this->rights[$r][0] = $this->numero . sprintf("%02d", $r + 1);
+        $this->rights[$r][1] = 'EzComptaWriteAccountingRights';
+        $this->rights[$r][2] = 'w';
+        $this->rights[$r][3] = 0;
+        $this->rights[$r][4] = 'write';
+        $r++;
 
         // Main menu entries
         $this->menu = array();          // List of menus to add
@@ -225,7 +257,7 @@ class ModEzCompta extends DolibarrModules
             'langs'=>'ezcompta@ezcompta',
             'position'=> $this->module_position + $r,
             'enabled' => 'isModEnabled("ezcompta")',
-            'perms' => '$user->hasRight("accounting","chartofaccount")',
+            'perms' => '$user->hasRight("ezcompta", "read") || $user->hasRight("ezcompta", "bankrecord", "read")',
             'target'=>'',
             'user'=>0,
             'prefix' => '<span class="fas fa-book paddingright pictofixedwidth" style="color: #681bb5;"></span> '
@@ -241,7 +273,7 @@ class ModEzCompta extends DolibarrModules
 			'langs'=>'ezcompta@ezcompta',
 			'position'=> $this->module_position + $r,
 			'enabled' => 'isModEnabled("ezcompta")',
-			'perms' => '$user->hasRight("accounting","chartofaccount")',
+			'perms' => '$user->hasRight("ezcompta", "read")',
 			'target'=>'',
 			'user'=>0,
 			'prefix' => '<span class="fas fa-book paddingright pictofixedwidth" style="color: #681bb5;"></span> '
@@ -257,7 +289,7 @@ class ModEzCompta extends DolibarrModules
 			'langs' => 'ezcompta@ezcompta',	        // Lang file to use (without .lang) by module. File must be in langs/code_CODE/ directory.
 			'position' => 1000 + $r,
 			'enabled' => 'isModEnabled("ezcompta")', // Define condition to show or hide menu entry. Use 'isModEnabled("ezcompta")' if entry must be visible if module is enabled. Use '$leftmenu==\'system\'' to show if leftmenu system is selected.
-			'perms' => '$user->hasRight("banque", "read")',
+			'perms' => '$user->hasRight("ezcompta", "bankrecord", "read")',
 			'target' => '',
 			'user' => 0,				                // 0=Menu for internal users, 1=external users, 2=both
 		);
@@ -272,7 +304,7 @@ class ModEzCompta extends DolibarrModules
 			'langs' => 'ezcompta@ezcompta',	        // Lang file to use (without .lang) by module. File must be in langs/code_CODE/ directory.
 			'position' => 1000 + $r,
 			'enabled' => 'isModEnabled("ezcompta")', // Define condition to show or hide menu entry. Use 'isModEnabled("ezcompta")' if entry must be visible if module is enabled. Use '$leftmenu==\'system\'' to show if leftmenu system is selected.
-			'perms' => '$user->hasRight("banque", "read")',
+			'perms' => '$user->hasRight("ezcompta", "bankrecord", "read")',
 			'target' => '',
 			'user' => 0,				                // 0=Menu for internal users, 1=external users, 2=both
 		);
@@ -287,7 +319,7 @@ class ModEzCompta extends DolibarrModules
 			'langs' => 'ezcompta@ezcompta',	        // Lang file to use (without .lang) by module. File must be in langs/code_CODE/ directory.
 			'position' => 1000 + $r,
 			'enabled' => 'isModEnabled("ezcompta")', // Define condition to show or hide menu entry. Use 'isModEnabled("ezcompta")' if entry must be visible if module is enabled. Use '$leftmenu==\'system\'' to show if leftmenu system is selected.
-			'perms' => '$user->hasRight("banque", "read")',
+			'perms' => '$user->hasRight("ezcompta", "bankrecord", "read")',
 			'target' => '',
 			'user' => 0,				                // 0=Menu for internal users, 1=external users, 2=both
 		);

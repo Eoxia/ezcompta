@@ -78,7 +78,7 @@ dol_include_once('/ezcompta/class/bankrecordline.class.php');
 dol_include_once('/ezcompta/lib/ezcompta_bankstatement.lib.php');
 
 // Security check
-if (!$user->hasRight('banque', 'lire') && !$user->hasRight('banque', 'read')) {
+if (!$user->hasRight('ezcompta', 'bankrecord', 'read')) {
 	accessforbidden();
 }
 
@@ -90,8 +90,8 @@ $action = GETPOST('action', 'aZ09');
 $confirm = GETPOST('confirm', 'alpha');
 $lineid = GETPOSTINT('lineid');
 
-$can_edit = ($user->hasRight('banque', 'modifier') || $user->hasRight('banque', 'write'));
-$can_delete = ($user->hasRight('banque', 'modifier') || $user->hasRight('banque', 'write'));
+$can_edit = $user->hasRight('ezcompta', 'bankrecord', 'write');
+$can_delete = $user->hasRight('ezcompta', 'bankrecord', 'delete');
 $allow_manual_lines = getDolGlobalInt('EZCOMPTA_BANKSTATEMENT_ALLOW_MANUAL_LINES', 0);
 
 $object = new BankRecord($db);

@@ -70,9 +70,14 @@ $object = new BankRecord($db);
 
 $hookmanager->initHooks(array('bankstatementnote', 'globalcard'));
 
+// Security check
+if (!$user->hasRight('ezcompta', 'bankrecord', 'read')) {
+	accessforbidden();
+}
+
 include DOL_DOCUMENT_ROOT.'/core/actions_fetchobject.inc.php';
 
-$can_edit = ($user->admin || $user->hasRight('ezcompta', 'write') || $user->hasRight('banque', 'modifier'));
+$can_edit = $user->hasRight('ezcompta', 'bankrecord', 'write');
 $permissionnote = $can_edit;
 
 /*
