@@ -84,7 +84,7 @@ $socid = GETPOSTINT('socid');
 if (!empty($user->socid) && $user->socid > 0) {
 	accessforbidden();
 }
-if (!$user->hasRight('ezcompta', 'read') && !$user->hasRight('ezcompta', 'bankrecord', 'read') && !$user->hasRight('ezcompta', 'transfer')) {
+if (!$user->hasRight('ezcompta', 'read') && !$user->hasRight('ezcompta', 'bankrecord', 'read') && !$user->hasRight('ezcompta', 'transfer') && !$user->hasRight('ezcompta', 'report', 'read')) {
 	accessforbidden();
 }
 

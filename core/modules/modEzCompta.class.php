@@ -258,6 +258,14 @@ class ModEzCompta extends DolibarrModules
         $this->rights[$r][4] = 'transfer';
         $r++;
 
+        $this->rights[$r][0] = $this->numero . sprintf("%02d", $r + 1);
+        $this->rights[$r][1] = 'EzComptaReadReportRights';
+        $this->rights[$r][2] = 'r';
+        $this->rights[$r][3] = 0;
+        $this->rights[$r][4] = 'report';
+        $this->rights[$r][5] = 'read';
+        $r++;
+
         // Main menu entries
         $this->menu = array();          // List of menus to add
         $r=0;
@@ -272,7 +280,7 @@ class ModEzCompta extends DolibarrModules
             'langs'=>'ezcompta@ezcompta',
             'position'=> $this->module_position + $r,
             'enabled' => 'isModEnabled("ezcompta")',
-            'perms' => '$user->hasRight("ezcompta", "read") || $user->hasRight("ezcompta", "bankrecord", "read") || $user->hasRight("ezcompta", "transfer")',
+            'perms' => '$user->hasRight("ezcompta", "read") || $user->hasRight("ezcompta", "bankrecord", "read") || $user->hasRight("ezcompta", "transfer") || $user->hasRight("ezcompta", "report", "read")',
             'target'=>'',
             'user'=>0,
             'prefix' => '<span class="fas fa-book paddingright pictofixedwidth" style="color: #681bb5;"></span> '
@@ -304,7 +312,7 @@ class ModEzCompta extends DolibarrModules
 			'langs' => 'ezcompta@ezcompta',	        // Lang file to use (without .lang) by module. File must be in langs/code_CODE/ directory.
 			'position' => 1000 + $r,
 			'enabled' => 'isModEnabled("ezcompta")', // Define condition to show or hide menu entry. Use 'isModEnabled("ezcompta")' if entry must be visible if module is enabled. Use '$leftmenu==\'system\'' to show if leftmenu system is selected.
-			'perms' => '$user->hasRight("ezcompta", "bankrecord", "read")',
+			'perms' => '$user->hasRight("ezcompta", "report", "read")',
 			'target' => '',
 			'user' => 0,				                // 0=Menu for internal users, 1=external users, 2=both
 		);
