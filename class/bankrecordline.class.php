@@ -579,4 +579,23 @@ class BankRecordLine extends CommonObjectLine
 			return -1;
 		}
 	}
+
+	/**
+	 * Return the status label or badge
+	 *
+	 * @param  int $mode 0=long label, 1=short label, 2=picto, 3=badge
+	 * @return string    Label or HTML badge
+	 */
+	public function getLibStatut($mode = 3)
+	{
+		global $langs;
+
+		if ($this->status == self::STATUS_RECORDED) {
+			return '<span class="badge badge-status4 badge-status">'.$langs->trans("BankLineReconciled").'</span>';
+		} elseif ($this->status == self::STATUS_EXCLUDED) {
+			return '<span class="badge badge-status5 badge-status">'.$langs->trans("Excluded").'</span>';
+		} else {
+			return '<span class="badge badge-status0 badge-status">'.$langs->trans("BankLineNotReconciled").'</span>';
+		}
+	}
 }
