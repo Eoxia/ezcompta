@@ -110,13 +110,14 @@ if ($account_id > 0) {
 	$bank_account->fetch($account_id);
 }
 
-// Generate the 12 periods of the fiscal year
+// Generate the 12 periods of the fiscal year in server timezone; display always uses 'tzserver' so month bounds never shift across days
 $fiscal_periods = array();
 for ($i = 0; $i < 12; $i++) {
 	$cal_month = ($fiscal_month_start + $i - 1) % 12 + 1;
 	$cal_year = ($fiscal_month_start > 1 && $cal_month >= $fiscal_month_start) ? ($year - 1) : $year;
-	$dt_start = dol_stringtotime(sprintf('%04d-%02d-01', $cal_year, $cal_month));
-	$dt_end = dol_stringtotime(date('Y-m-t 23:59:59', $dt_start));
+	$last_day = (int) date('t', (int) mktime(12, 0, 0, $cal_month, 1, $cal_year));
+	$dt_start = dol_mktime(0, 0, 0, $cal_month, 1, $cal_year, 'tzserver');
+	$dt_end = dol_mktime(23, 59, 59, $cal_month, $last_day, $cal_year, 'tzserver');
 	$key = sprintf('%04d-%02d', $cal_year, $cal_month);
 	$month_name = dol_ucfirst($langs->trans("Month".sprintf('%02d', $cal_month))).' '.$cal_year;
 
@@ -210,8 +211,9 @@ if ($action == 'upload_pdf_month' && ($user->hasRight('banque', 'modifier') || $
 		if (empty($record->dt_from)) {
 			$cal_m = GETPOSTINT('cal_month');
 			$cal_y = GETPOSTINT('cal_year');
-			$record->dt_from = dol_stringtotime(sprintf('%04d-%02d-01', $cal_y, $cal_m));
-			$record->dt_to = dol_stringtotime(date('Y-m-t', $record->dt_from));
+			$last_day_m = (int) date('t', (int) mktime(12, 0, 0, $cal_m, 1, $cal_y));
+			$record->dt_from = dol_mktime(12, 0, 0, $cal_m, 1, $cal_y, 'tzuserrel');
+			$record->dt_to = dol_mktime(12, 0, 0, $cal_m, $last_day_m, $cal_y, 'tzuserrel');
 		}
 		if (empty($record->ref)) {
 			$nextref = $record->getNextNumRef();
@@ -272,7 +274,7 @@ if ($action == 'delete_statement' && ($user->hasRight('banque', 'supprimer') || 
 $form = new Form($db);
 $formfile = new FormFile($db);
 
-$fiscal_title = ($fiscal_month_start > 1) ? "Exercice fiscal ".$year." (".dol_print_date($first_dt, 'day')." au ".dol_print_date($last_dt, 'day').")" : "Année ".$year;
+$fiscal_title = ($fiscal_month_start > 1) ? "Exercice fiscal ".$year." (".dol_print_date($first_dt, 'day', 'tzserver')." au ".dol_print_date($last_dt, 'day', 'tzserver').")" : "Année ".$year;
 $title = $langs->trans("BankStatements")." - ".$fiscal_title;
 llxHeader('', $title, '', '', 0, 0, '', '', '', 'mod-ezcompta page-bankstatement');
 
@@ -298,10 +300,11 @@ print '<span class="opacitymedium">'.$langs->trans("FiscalYear").' : </span>';
 print '<select name="year" class="flat" onchange="this.form.submit();">';
 for ($y = $current_fiscal_year + 1; $y >= 2022; $y--) {
 	if ($fiscal_month_start > 1) {
-		$f_start = dol_stringtotime(sprintf('%04d-%02d-01', $y - 1, $fiscal_month_start));
+		$f_start = dol_mktime(0, 0, 0, $fiscal_month_start, 1, $y - 1, 'tzserver');
 		$end_month = ($fiscal_month_start == 1) ? 12 : ($fiscal_month_start - 1);
-		$f_end = dol_stringtotime(date('Y-m-t', dol_stringtotime(sprintf('%04d-%02d-01', $y, $end_month))));
-		$label_y = 'Exercice '.$y.' ('.dol_print_date($f_start, 'day').' au '.dol_print_date($f_end, 'day').')';
+		$end_day = (int) date('t', (int) mktime(12, 0, 0, $end_month, 1, $y));
+		$f_end = dol_mktime(23, 59, 59, $end_month, $end_day, $y, 'tzserver');
+		$label_y = 'Exercice '.$y.' ('.dol_print_date($f_start, 'day', 'tzserver').' au '.dol_print_date($f_end, 'day', 'tzserver').')';
 	} else {
 		$label_y = 'Année '.$y;
 	}
@@ -437,12 +440,12 @@ foreach ($fiscal_periods as $period) {
 
 	// Column 1: Month / Statement Ref
 	$create_month_url = dol_buildpath('/ezcompta/bankstatement_card.php', 1).'?mainmenu=accountancy&action=create&fk_bank='.$account_id
-		.'&dt_fromday='.(int) dol_print_date($period['dt_start'], '%d')
-		.'&dt_frommonth='.(int) dol_print_date($period['dt_start'], '%m')
-		.'&dt_fromyear='.(int) dol_print_date($period['dt_start'], '%Y')
-		.'&dt_today='.(int) dol_print_date($period['dt_end'], '%d')
-		.'&dt_tomonth='.(int) dol_print_date($period['dt_end'], '%m')
-		.'&dt_toyear='.(int) dol_print_date($period['dt_end'], '%Y');
+		.'&dt_fromday=1'
+		.'&dt_frommonth='.(int) $period['cal_month']
+		.'&dt_fromyear='.(int) $period['cal_year']
+		.'&dt_today='.(int) dol_print_date($period['dt_end'], '%d', 'tzserver')
+		.'&dt_tomonth='.(int) $period['cal_month']
+		.'&dt_toyear='.(int) $period['cal_year'];
 	print '<td>';
 	if ($has_record) {
 		$card_url = dol_buildpath('/ezcompta/bankstatement_card.php', 1).'?mainmenu=accountancy&id='.$rec->id;
@@ -504,7 +507,7 @@ foreach ($fiscal_periods as $period) {
 			print '<span class="badge badge-warning opacitymedium">PDF manquant</span>';
 		}
 	} else {
-		print '<span class="opacitymedium">'.dol_print_date($period['dt_start'], 'day').' au '.dol_print_date($period['dt_end'], 'day').'</span>';
+		print '<span class="opacitymedium">'.dol_print_date($period['dt_start'], 'day', 'tzserver').' au '.dol_print_date($period['dt_end'], 'day', 'tzserver').'</span>';
 	}
 	print '</td>';
 
@@ -590,9 +593,10 @@ foreach ($fiscal_periods as $period) {
 
 	// Column 9: Status of the new BankRecord statement
 	print '<td class="center">';
+	$current_ym = dol_print_date($now, '%Y-%m');
 	if ($has_record) {
 		print $rec->getLibStatut(3);
-	} elseif ($period['dt_start'] > $now) {
+	} elseif ($period['key'] > $current_ym) {
 		print '<span class="badge badge-status0">'.$langs->trans("Upcoming").'</span>';
 	} else {
 		print '<span class="badge badge-status1">'.$langs->trans("ToCreate").'</span>';
