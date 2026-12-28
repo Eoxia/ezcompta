@@ -350,6 +350,8 @@ function ezcomptaRenderMonthlyMatrix($db, $langs, $reconcilable_accounts, $fisca
 	$in_accounts = implode(',', $account_ids);
 	$first_dt = $fiscal_periods[0]['dt_start'];
 	$last_dt = $fiscal_periods[count($fiscal_periods) - 1]['dt_end'];
+	$now = dol_now();
+	$current_ym = dol_print_date($now, '%Y-%m');
 
 	// 1. Fetch BankRecords for all reconcilable accounts over the fiscal year
 	$matrix_records = array();
@@ -528,14 +530,16 @@ function ezcomptaRenderMonthlyMatrix($db, $langs, $reconcilable_accounts, $fisca
 				$nb_imp = isset($imp_matrix[$acc_id][$ym]) ? $imp_matrix[$acc_id][$ym] : 0;
 				$nb_bank = isset($bank_matrix[$acc_id][$ym]) ? $bank_matrix[$acc_id][$ym] : 0;
 				$create_url = dol_buildpath('/ezcompta/bankstatement_card.php', 1).'?mainmenu=accountancy&action=create&fk_bank='.$acc_id
-					.'&dt_fromday='.(int) dol_print_date($period['dt_start'], '%d')
-					.'&dt_frommonth='.(int) dol_print_date($period['dt_start'], '%m')
-					.'&dt_fromyear='.(int) dol_print_date($period['dt_start'], '%Y')
-					.'&dt_today='.(int) dol_print_date($period['dt_end'], '%d')
-					.'&dt_tomonth='.(int) dol_print_date($period['dt_end'], '%m')
-					.'&dt_toyear='.(int) dol_print_date($period['dt_end'], '%Y');
+					.'&dt_fromday=1'
+					.'&dt_frommonth='.(int) $period['cal_month']
+					.'&dt_fromyear='.(int) $period['cal_year']
+					.'&dt_today='.(int) dol_print_date($period['dt_end'], '%d', 'tzserver')
+					.'&dt_tomonth='.(int) $period['cal_month']
+					.'&dt_toyear='.(int) $period['cal_year'];
 
-				if ($nb_imp > 0 || $nb_bank > 0) {
+				$is_future = ($ym > $current_ym);
+
+				if (!$is_future || $nb_imp > 0 || $nb_bank > 0) {
 					print '<a href="'.$create_url.'" class="ezc-cell-box ezc-box-todo" title="'.dol_escape_htmltag($period['month_name'].' — '.$langs->trans("ToCreate")).'">';
 					print '<div class="ezc-cell-head"><span style="color:#b45309;">'.$langs->trans("ToCreate").'</span><span class="fas fa-plus" style="color:#b45309;"></span></div>';
 					if ($nb_imp > 0) {
@@ -544,9 +548,12 @@ function ezcomptaRenderMonthlyMatrix($db, $langs, $reconcilable_accounts, $fisca
 					if ($nb_bank > 0) {
 						print '<div class="ezc-cell-line"><span class="ezc-cell-lbl">'.$langs->trans("DolShort").'</span><span class="ezc-cell-val">'.$nb_bank.'</span></div>';
 					}
+					if ($nb_imp == 0 && $nb_bank == 0) {
+						print '<div class="ezc-cell-line"><span class="ezc-cell-lbl">'.$langs->trans("OpsShort").'</span><span class="ezc-cell-val opacitymedium">0</span></div>';
+					}
 					print '</a>';
 				} else {
-					print '<a href="'.$create_url.'" class="ezc-cell-box ezc-box-empty" title="'.dol_escape_htmltag($period['month_name'].' — '.$langs->trans("NewBankStatement")).'">&mdash;</a>';
+					print '<a href="'.$create_url.'" class="ezc-cell-box ezc-box-empty" title="'.dol_escape_htmltag($period['month_name'].' — '.$langs->trans("Upcoming")).'">&mdash;</a>';
 				}
 			}
 			print '</td>';
