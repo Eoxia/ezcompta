@@ -161,6 +161,10 @@ class EzCompta /*extends Commonobject*/
 
 		$obj = $this->db->fetch_object($res);
 		$maxlen = ($obj && $obj->max !== null) ? (int) $obj->max : $this->maximumDepth;
+		$confLen = getDolGlobalInt('ACCOUNTING_LENGTH_GACCOUNT');
+		if ($confLen > $maxlen) {
+			$maxlen = $confLen;
+		}
 		$this->maximumDepth = $maxlen;
 		return $maxlen;
 	}
