@@ -139,106 +139,6 @@ $last_dt = $fiscal_periods[11]['dt_end'];
  * Actions
  */
 
-// Action: Import all PDFs from documents/banque-temporaire
-if ($action == 'import_temp_folder' && $account_id > 0 && ($user->hasRight('banque', 'modifier') || $user->hasRight('banque', 'write'))) {
-	$temp_dir = DOL_DATA_ROOT.'/banque-temporaire';
-	if (!is_dir($temp_dir)) {
-		$temp_dir = DOL_DOCUMENT_ROOT.'/../documents/banque-temporaire';
-	}
-
-	$script_path = DOL_DOCUMENT_ROOT.'/custom/ezcompta/scripts/parse_pdf.py';
-	$count_imported = 0;
-	$count_updated = 0;
-	$errors = array();
-
-	if (is_dir($temp_dir) && file_exists($script_path)) {
-		$files = glob($temp_dir.'/*.pdf');
-		if (!empty($files)) {
-			foreach ($files as $file_path) {
-				$cmd = 'python '.escapeshellarg($script_path).' '.escapeshellarg($file_path);
-				$output = shell_exec($cmd);
-				$data = json_decode($output, true);
-
-				if (!empty($data) && empty($data['error'])) {
-					$ref = !empty($data['ref']) ? $data['ref'] : 'IMP-'.date('YmdHis');
-					$dt_start_str = !empty($data['dt_start']) ? $data['dt_start'] : '';
-					$dt_end_str = !empty($data['dt_end']) ? $data['dt_end'] : '';
-
-					if (preg_match('/^(\d{2})\/(\d{2})\/(\d{4})$/', $dt_start_str, $m_d)) {
-						$dt_start = dol_stringtotime($m_d[3].'-'.$m_d[2].'-'.$m_d[1]);
-					} else {
-						$dt_start = dol_stringtotime($dt_start_str);
-					}
-					if (preg_match('/^(\d{2})\/(\d{2})\/(\d{4})$/', $dt_end_str, $m_d)) {
-						$dt_end = dol_stringtotime($m_d[3].'-'.$m_d[2].'-'.$m_d[1]);
-					} else {
-						$dt_end = dol_stringtotime($dt_end_str);
-					}
-
-					if (!empty($dt_end)) {
-						if (empty($dt_start)) {
-							$dt_start = $dt_end - (30 * 86400);
-						}
-
-						// Check if statement already exists for this bank and ref or exact end date
-						$check_sql = "SELECT rowid FROM ".MAIN_DB_PREFIX."bank_record WHERE fk_bank = ".((int) $account_id);
-						$check_sql .= " AND dt_to = '".$db->idate($dt_end)."'";
-						$res_check = $db->query($check_sql);
-
-						$record = new BankRecord($db);
-						if ($res_check && $db->num_rows($res_check) > 0) {
-							$obj_ck = $db->fetch_object($res_check);
-							$record->fetch($obj_ck->rowid);
-							$record->ref = $ref;
-							$record->dt_from = $dt_start;
-							$record->dt_to = $dt_end;
-							$record->opening_balance = isset($data['opening_balance']) ? (float) $data['opening_balance'] : null;
-							$record->closing_balance = isset($data['closing_balance']) ? (float) $data['closing_balance'] : null;
-							$record->total_debit = isset($data['total_debit']) ? (float) $data['total_debit'] : null;
-							$record->total_credit = isset($data['total_credit']) ? (float) $data['total_credit'] : null;
-							$record->nb_operations = isset($data['nb_operations']) ? (int) $data['nb_operations'] : null;
-							$record->update($user);
-							$count_updated++;
-						} else {
-							$record->ref = $ref;
-							$record->fk_bank = $account_id;
-							$record->dt_from = $dt_start;
-							$record->dt_to = $dt_end;
-							$record->opening_balance = isset($data['opening_balance']) ? (float) $data['opening_balance'] : null;
-							$record->closing_balance = isset($data['closing_balance']) ? (float) $data['closing_balance'] : null;
-							$record->total_debit = isset($data['total_debit']) ? (float) $data['total_debit'] : null;
-							$record->total_credit = isset($data['total_credit']) ? (float) $data['total_credit'] : null;
-							$record->nb_operations = isset($data['nb_operations']) ? (int) $data['nb_operations'] : null;
-							$record->status = BankRecord::STATUS_DRAFT;
-							$record_id = $record->create($user);
-							if ($record_id > 0) {
-								$count_imported++;
-							}
-						}
-
-						if ($record->id > 0) {
-							$record->auto_link_lines();
-
-							$target_dir = $conf->bank->dir_output.'/'.$account_id.'/statement/'.$record->id;
-							if (!is_dir($target_dir)) {
-								dol_mkdir($target_dir);
-							}
-							$target_file = $target_dir.'/'.dol_basename($file_path);
-							if (!file_exists($target_file)) {
-								dol_copy($file_path, $target_file);
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-
-	setEventMessages($langs->trans("ImportFinished")." : ".$count_imported." relevés créés, ".$count_updated." mis à jour.", null, 'mesgs');
-	header("Location: ".$_SERVER["PHP_SELF"]."?mainmenu=accountancy&account_id=".$account_id."&year=".$year);
-	exit;
-}
-
 // Action: Manual creation or edition of a statement
 if ($action == 'save_statement' && ($user->hasRight('banque', 'modifier') || $user->hasRight('banque', 'write'))) {
 	$record_id = GETPOSTINT('record_id');
@@ -298,10 +198,6 @@ if ($action == 'save_statement' && ($user->hasRight('banque', 'modifier') || $us
 if ($action == 'upload_pdf_month' && ($user->hasRight('banque', 'modifier') || $user->hasRight('banque', 'write'))) {
 	if (!empty($_FILES['statement_pdf']['tmp_name'])) {
 		$tmp_file = $_FILES['statement_pdf']['tmp_name'];
-		$script_path = DOL_DOCUMENT_ROOT.'/custom/ezcompta/scripts/parse_pdf.py';
-		$cmd = 'python '.escapeshellarg($script_path).' '.escapeshellarg($tmp_file);
-		$output = shell_exec($cmd);
-		$data = json_decode($output, true);
 
 		$record = new BankRecord($db);
 		$record_id = GETPOSTINT('record_id');
@@ -311,47 +207,21 @@ if ($action == 'upload_pdf_month' && ($user->hasRight('banque', 'modifier') || $
 			$record->fk_bank = $account_id;
 		}
 
-		if (!empty($data) && empty($data['error'])) {
-			if (!empty($data['ref'])) {
-				$record->ref = $data['ref'];
-			}
-			if (!empty($data['dt_start'])) {
-				if (preg_match('/^(\d{2})\/(\d{2})\/(\d{4})$/', $data['dt_start'], $m_d)) {
-					$record->dt_from = dol_stringtotime($m_d[3].'-'.$m_d[2].'-'.$m_d[1]);
-				}
-			}
-			if (!empty($data['dt_end'])) {
-				if (preg_match('/^(\d{2})\/(\d{2})\/(\d{4})$/', $data['dt_end'], $m_d)) {
-					$record->dt_to = dol_stringtotime($m_d[3].'-'.$m_d[2].'-'.$m_d[1]);
-				}
-			}
-			if (isset($data['opening_balance'])) {
-				$record->opening_balance = (float) $data['opening_balance'];
-			}
-			if (isset($data['closing_balance'])) {
-				$record->closing_balance = (float) $data['closing_balance'];
-			}
-			if (isset($data['total_debit'])) {
-				$record->total_debit = (float) $data['total_debit'];
-			}
-			if (isset($data['total_credit'])) {
-				$record->total_credit = (float) $data['total_credit'];
-			}
-			if (isset($data['nb_operations'])) {
-				$record->nb_operations = (int) $data['nb_operations'];
-			}
-		}
-
-		if (empty($record->ref)) {
-			$cal_m = GETPOSTINT('cal_month');
-			$cal_y = GETPOSTINT('cal_year');
-			$record->ref = sprintf('%04d-%02d', $cal_y, $cal_m);
-		}
 		if (empty($record->dt_from)) {
 			$cal_m = GETPOSTINT('cal_month');
 			$cal_y = GETPOSTINT('cal_year');
 			$record->dt_from = dol_stringtotime(sprintf('%04d-%02d-01', $cal_y, $cal_m));
 			$record->dt_to = dol_stringtotime(date('Y-m-t', $record->dt_from));
+		}
+		if (empty($record->ref)) {
+			$nextref = $record->getNextNumRef();
+			if ($nextref !== -1 && !empty($nextref)) {
+				$record->ref = $nextref;
+			} else {
+				$cal_m = GETPOSTINT('cal_month');
+				$cal_y = GETPOSTINT('cal_year');
+				$record->ref = sprintf('%04d-%02d', $cal_y, $cal_m);
+			}
 		}
 
 		if ($record->id > 0) {
@@ -369,6 +239,7 @@ if ($action == 'upload_pdf_month' && ($user->hasRight('banque', 'modifier') || $
 			}
 			$clean_name = dol_sanitizeFileName($_FILES['statement_pdf']['name']);
 			dol_move_uploaded_file($tmp_file, $target_dir.'/'.$clean_name, 1);
+			$record->syncLastMainDoc($target_dir, $user);
 
 			setEventMessages($langs->trans("RecordSaved")." (Relevé ".$record->ref.")", null, 'mesgs');
 		} else {
