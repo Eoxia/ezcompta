@@ -168,3 +168,4 @@ CreateStatementFromTemp=Créer le relevé
 StatementAlreadyExistsForEndDate=Un relevé existant (%s) correspond déjà à cette date de fin et sera mis à jour.
 ErrorPdfRequired=Veuillez sélectionner un fichier PDF valide.
 ErrorPythonParserFailed=Échec de l'analyse PDF Python
+EzComptaBackToHome=Retour à l'accueil EzCompta

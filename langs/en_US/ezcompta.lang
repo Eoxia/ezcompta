@@ -167,3 +167,4 @@ CreateStatementFromTemp=Create statement
 StatementAlreadyExistsForEndDate=An existing statement (%s) matches this end date and will be updated.
 ErrorPdfRequired=Please select a valid PDF file.
 ErrorPythonParserFailed=Python PDF analysis failed
+EzComptaBackToHome=Back to EzCompta home
