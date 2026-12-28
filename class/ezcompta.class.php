@@ -161,9 +161,7 @@ class EzCompta /*extends Commonobject*/
 
 		$obj = $this->db->fetch_object($res);
 		$maxlen = ($obj && $obj->max !== null) ? (int) $obj->max : $this->maximumDepth;
-		if (($maxlen + 1) > $this->maximumDepth) {
-			$this->maximumDepth = $maxlen + 1;
-		}
+		$this->maximumDepth = $maxlen;
 		return $maxlen;
 	}
 
@@ -279,7 +277,7 @@ class EzCompta /*extends Commonobject*/
 					}
 				$html .= '</form>';
 				//$html .= $editLine ? '</form>' : '';
-				if ($level <= $this->maximumDepth && $accountExist) {
+				if ($level < $this->maximumDepth && $accountExist) {
 					$html .= '<ul class="subaccountlist level-'.$level.'" id="subaccountlist-'.$current.'">';
 						$dataParent = $currentAccount->id;
 						$html .= $this->recursiveListAccountingAccounts($currentAccount->account_number, $accountingAccountsList, $action, $level, $dataParent, $pcgType);
