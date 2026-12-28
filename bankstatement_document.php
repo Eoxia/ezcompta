@@ -175,6 +175,9 @@ if (empty($object->id)) {
  */
 
 include DOL_DOCUMENT_ROOT.'/core/actions_linkedfiles.inc.php';
+if (GETPOST('sendit', 'alpha') || ($action == 'confirm_deletefile' && $confirm == 'yes')) {
+	$object->syncLastMainDoc($upload_dir, $user);
+}
 
 
 /*

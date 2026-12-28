@@ -95,6 +95,42 @@ function bankstatementPrepareHead($object)
 }
 
 /**
+ * Format a clickable bank account link showing label, bank name and last 4 IBAN digits
+ * with a full non-AJAX tooltip (avoiding Dolibarr's "tocomplete" placeholder).
+ *
+ * @param  Account $account Loaded Dolibarr bank account object
+ * @return string           Formatted HTML link
+ */
+function ezcomptaFormatBankAccountLink($account)
+{
+	if (empty($account) || empty($account->id)) {
+		return '';
+	}
+
+	$parts = array();
+	$label = trim((string) $account->label);
+	$bank = trim((string) $account->bank);
+	if ($label !== '') {
+		$parts[] = $label;
+	}
+	if ($bank !== '' && strcasecmp($bank, $label) !== 0) {
+		$parts[] = $bank;
+	}
+	$text = !empty($parts) ? implode(' - ', $parts) : (string) $account->ref;
+
+	$iban_raw = preg_replace('/\s+/', '', (string) (!empty($account->iban) ? $account->iban : (!empty($account->iban_prefix) ? $account->iban_prefix : '')));
+	if (strlen($iban_raw) >= 4) {
+		$text .= ' &ndash; &hellip;'.substr($iban_raw, -4);
+	}
+
+	$tooltip = implode($account->getTooltipContentArray(array('nofetch' => 1)));
+	$url = DOL_URL_ROOT.'/compta/bank/card.php?id='.((int) $account->id);
+	$picto = img_object('', ($account->picto ? $account->picto : 'account'), 'class="paddingright"');
+
+	return '<a href="'.$url.'" title="'.dolPrintHTMLForAttribute($tooltip).'" class="classfortooltip">'.$picto.dol_escape_htmltag($text).'</a>';
+}
+
+/**
  * Print standard HTML5 drag-and-drop enhancement for Dolibarr form_attach_new_file()
  *
  * @return void

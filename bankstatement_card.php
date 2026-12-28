@@ -128,18 +128,14 @@ if (!empty($object->id) && !empty($upload_dir)) {
 	include DOL_DOCUMENT_ROOT.'/core/actions_linkedfiles.inc.php';
 
 	if (GETPOST('sendit', 'alpha') || ($action == 'confirm_deletefile' && $confirm == 'yes')) {
-		$pdf_files = is_dir($upload_dir) ? glob($upload_dir.'/*.pdf') : array();
-		$new_main_doc = !empty($pdf_files) ? $object->fk_bank.'/statement/'.$object->id.'/'.basename((string) end($pdf_files)) : null;
-		if ($object->last_main_doc !== $new_main_doc) {
-			$object->last_main_doc = $new_main_doc;
-			$object->update($user);
-		}
+		$object->syncLastMainDoc($upload_dir, $user);
 	}
 }
 
 // Action: Add statement (Creation)
 if ($action == 'add' && $can_edit) {
 	$object->ref = trim(GETPOST('ref', 'alpha'));
+	$object->ref_ext = trim(GETPOST('ref_ext', 'alpha'));
 	$object->fk_bank = GETPOSTINT('fk_bank');
 	$object->dt_from = GETPOSTDATE('dt_from', '12:00:00', 'tzuserrel');
 	$object->dt_to = GETPOSTDATE('dt_to', '12:00:00', 'tzuserrel');
@@ -259,6 +255,7 @@ if ($action == 'confirm_delete' && $confirm == 'yes' && $can_delete) {
 // Action: Update header
 if ($action == 'update_header' && $can_edit && $object->status != BankRecord::STATUS_VALIDATED) {
 	$object->ref = trim(GETPOST('ref', 'alpha'));
+	$object->ref_ext = trim(GETPOST('ref_ext', 'alpha'));
 	$object->dt_from = GETPOSTDATE('dt_from', '12:00:00', 'tzuserrel');
 	$object->dt_to = GETPOSTDATE('dt_to', '12:00:00', 'tzuserrel');
 	$op_bal = GETPOST('opening_balance', 'alpha');
@@ -452,6 +449,9 @@ if ($action == 'create') {
 		print '<tr><td class="titlefieldfield required">'.$langs->trans("Ref").'</td><td><input type="text" name="ref" class="minwidth200" value="'.dol_escape_htmltag($nextref).'"></td></tr>';
 	}
 
+	// External bank reference
+	print '<tr><td>'.$langs->trans("BankStatementRefExt").'</td><td><input type="text" name="ref_ext" class="minwidth200" placeholder="ex: Relev&eacute; 2026-07"></td></tr>';
+
 	// Bank account
 	$prefill_fk_bank = GETPOSTINT('fk_bank');
 	print '<tr><td class="required">'.$langs->trans("BankAccount").'</td><td>';
@@ -586,14 +586,29 @@ $linkback = '<a href="'.dol_buildpath('/ezcompta/bankstatement_list.php', 1).'?m
 $morehtmlref = '<div class="refidno">';
 $account = new Account($db);
 if ($object->fk_bank > 0 && $account->fetch($object->fk_bank) > 0) {
-	$morehtmlref .= $langs->trans("BankAccount").' : '.$account->getNomUrl(1);
+	$morehtmlref .= $langs->trans("BankAccount").' : '.ezcomptaFormatBankAccountLink($account);
 }
 if (!empty($object->dt_from) && !empty($object->dt_to)) {
 	$morehtmlref .= ' &mdash; <span class="opacitymedium">'.dol_print_date($object->dt_from, 'day').' '.$langs->trans("To").' '.dol_print_date($object->dt_to, 'day').'</span>';
 }
+if (!empty($object->ref_ext)) {
+	$morehtmlref .= '<br><span class="opacitymedium">'.$langs->trans("BankStatementRefExt").' : <b>'.dol_escape_htmltag($object->ref_ext).'</b></span>';
+}
 $morehtmlref .= '</div>';
 
 dol_banner_tab($object, 'ref', $linkback, 1, 'ref', 'ref', $morehtmlref);
+
+// Check continuity with previous statement & out-of-period lines
+$prev_statement = $object->fetchPreviousStatement();
+$dt_from_ymd = !empty($object->dt_from) ? dol_print_date($object->dt_from, '%Y-%m-%d') : '';
+$dt_to_ymd = !empty($object->dt_to) ? dol_print_date($object->dt_to, '%Y-%m-%d') : '';
+$out_of_period_count = 0;
+foreach ($object->lines as $line_chk) {
+	$bdate_ymd = !empty($line_chk->bdate) ? dol_print_date($line_chk->bdate, '%Y-%m-%d') : '';
+	if ($bdate_ymd !== '' && (($dt_from_ymd !== '' && $bdate_ymd < $dt_from_ymd) || ($dt_to_ymd !== '' && $bdate_ymd > $dt_to_ymd))) {
+		$out_of_period_count++;
+	}
+}
 
 // Statement balances summary
 print '<div class="underbanner clearboth"></div>';
@@ -606,6 +621,7 @@ if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STAT
 
 	print '<table class="border centpercent tableforfield">';
 	print '<tr><td class="titlefieldfield">'.$langs->trans("Ref").'</td><td><input type="text" name="ref" value="'.dol_escape_htmltag($object->ref).'" required></td></tr>';
+	print '<tr><td>'.$langs->trans("BankStatementRefExt").'</td><td><input type="text" name="ref_ext" value="'.dol_escape_htmltag((string) $object->ref_ext).'" class="minwidth200"></td></tr>';
 	print '<tr><td>'.$langs->trans("Period").'</td><td>';
 	print $form->selectDate($object->dt_from, 'dt_from').' '.$langs->trans("To").' '.$form->selectDate($object->dt_to, 'dt_to');
 	print '</td></tr>';
@@ -624,18 +640,43 @@ if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STAT
 	print '</div>';
 	print '</form>';
 } else {
+	$calc_crd = isset($stats['calculated_credit']) ? (float) $stats['calculated_credit'] : 0.0;
+	$calc_deb = isset($stats['calculated_debit']) ? (float) $stats['calculated_debit'] : 0.0;
+	$calc_ops = !empty($stats['nb_operations']) ? (int) $stats['nb_operations'] : 0;
+	$nb_reconciled = !empty($stats['nb_reconciled']) ? (int) $stats['nb_reconciled'] : 0;
+	$remaining_amt = isset($stats['remaining_amount']) ? (float) $stats['remaining_amount'] : 0.0;
+
 	// Display header
 	print '<div class="fichecenter">';
 	print '<div class="fichehalfleft">';
 	print '<div class="underrefbanner clearboth"></div>';
 	print '<table class="border centpercent tableforfield">';
 
-	// Opening Balance
+	// Opening Balance + Continuity with previous statement
 	print '<tr><td class="titlefieldfield">'.$langs->trans("InitialBalance").'</td><td class="right nowrap">';
 	if ($object->opening_balance !== null) {
 		print '<span class="bold">'.price($object->opening_balance).'</span>';
 	} else {
 		print '<span class="opacitymedium">&mdash;</span>';
+	}
+	print '</td></tr>';
+
+	print '<tr><td>'.$langs->trans("PreviousStatementContinuity").'</td><td class="right nowrap">';
+	if ($prev_statement !== null) {
+		print $prev_statement->getNomUrl(1);
+		if ($prev_statement->closing_balance !== null) {
+			print ' <span class="opacitymedium">('.price($prev_statement->closing_balance).')</span>';
+			if ($object->opening_balance !== null) {
+				$cont_diff = round((float) $object->opening_balance - (float) $prev_statement->closing_balance, 2);
+				if (abs($cont_diff) < 0.001) {
+					print ' <span class="badge badge-status4 font-small"><span class="fas fa-check"></span></span>';
+				} else {
+					print ' <span class="badge badge-status8 font-small bold"><span class="fas fa-exclamation-triangle paddingright"></span>'.price($cont_diff).'</span>';
+				}
+			}
+		}
+	} else {
+		print '<span class="opacitymedium font-small">'.$langs->trans("NoPreviousStatement").'</span>';
 	}
 	print '</td></tr>';
 
@@ -661,6 +702,40 @@ if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STAT
 	}
 	print '</td></tr>';
 
+	// Total Debit declared vs calculated
+	print '<tr><td>'.$langs->trans("TotalDebit").'</td><td class="right nowrap">';
+	if ($object->total_debit !== null) {
+		print '<span class="bold color-danger">- '.price($object->total_debit).'</span>';
+		$deb_diff = round((float) $object->total_debit - $calc_deb, 2);
+		print '<div class="opacitymedium font-small">('.$langs->trans("CalculatedFromLines").' : - '.price($calc_deb).') ';
+		if (abs($deb_diff) < 0.001) {
+			print '<span class="badge badge-status4"><span class="fas fa-check"></span></span>';
+		} else {
+			print '<span class="badge badge-status8 bold" title="'.dol_escape_htmltag($langs->trans("DeclaredVsCalculatedMismatch", price($deb_diff))).'">'.price($deb_diff).'</span>';
+		}
+		print '</div>';
+	} else {
+		print '<span class="opacitymedium">&mdash;</span> <span class="opacitymedium font-small">('.$langs->trans("CalculatedFromLines").' : - '.price($calc_deb).')</span>';
+	}
+	print '</td></tr>';
+
+	// Total Credit declared vs calculated
+	print '<tr><td>'.$langs->trans("TotalCredit").'</td><td class="right nowrap">';
+	if ($object->total_credit !== null) {
+		print '<span class="bold color-success">+ '.price($object->total_credit).'</span>';
+		$crd_diff = round((float) $object->total_credit - $calc_crd, 2);
+		print '<div class="opacitymedium font-small">('.$langs->trans("CalculatedFromLines").' : + '.price($calc_crd).') ';
+		if (abs($crd_diff) < 0.001) {
+			print '<span class="badge badge-status4"><span class="fas fa-check"></span></span>';
+		} else {
+			print '<span class="badge badge-status8 bold" title="'.dol_escape_htmltag($langs->trans("DeclaredVsCalculatedMismatch", price($crd_diff))).'">'.price($crd_diff).'</span>';
+		}
+		print '</div>';
+	} else {
+		print '<span class="opacitymedium">&mdash;</span> <span class="opacitymedium font-small">('.$langs->trans("CalculatedFromLines").' : + '.price($calc_crd).')</span>';
+	}
+	print '</td></tr>';
+
 	print '</table>';
 	print '</div>';
 
@@ -668,25 +743,34 @@ if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STAT
 	print '<div class="underrefbanner clearboth"></div>';
 	print '<table class="border centpercent tableforfield">';
 
+	// Reconciliation progress
+	print '<tr><td class="titlefieldfield">'.$langs->trans("ReconciliationProgress").'</td><td class="right nowrap">';
+	$rec_badge = ($calc_ops > 0 && $nb_reconciled == $calc_ops) ? 'badge-status4' : ($nb_reconciled > 0 ? 'badge-warning' : 'badge-status0');
+	print '<span class="badge '.$rec_badge.' bold">'.$langs->trans("ReconciledLinesCount", (string) $nb_reconciled, (string) $calc_ops).'</span>';
+	if ($calc_ops > $nb_reconciled) {
+		print '<div class="opacitymedium font-small">'.$langs->trans("RemainingAmountToReconcile", price($remaining_amt)).'</div>';
+	}
+	print '</td></tr>';
+
 	// Operations count
-	print '<tr><td class="titlefieldfield">'.$langs->trans("NbOfOperations").'</td><td class="right nowrap">';
+	print '<tr><td>'.$langs->trans("NbOfOperations").'</td><td class="right nowrap">';
 	$pdf_ops = $object->nb_operations;
-	$calc_ops = !empty($stats['nb_operations']) ? (int) $stats['nb_operations'] : 0;
-	if ($pdf_ops !== null) {
-		print '<b>'.$pdf_ops.' op.</b> ('.$langs->trans("OfficialStatement").')';
-		if ($calc_ops != $pdf_ops) {
-			print '<br><span class="badge badge-warning font-small">'.$calc_ops.' intégrées</span>';
-		}
+	if ($pdf_ops !== null && $pdf_ops > 0) {
+		$ops_badge = ($calc_ops == $pdf_ops) ? 'badge-status4' : 'badge-warning';
+		print '<span class="badge '.$ops_badge.' bold">'.$calc_ops.' / '.$pdf_ops.'</span>';
 	} else {
-		print '<b>'.$calc_ops.' op.</b>';
+		print '<b>'.$calc_ops.' op.</b> <span class="opacitymedium font-small">('.$langs->trans("ExpectedOperationsNotSet").')</span>';
 	}
 	print '</td></tr>';
 
 	// Movements (Debit / Credit)
 	print '<tr><td>'.$langs->trans("Movements").'</td><td class="right nowrap">';
-	$calc_crd = isset($stats['calculated_credit']) ? $stats['calculated_credit'] : 0.0;
-	$calc_deb = isset($stats['calculated_debit']) ? $stats['calculated_debit'] : 0.0;
 	print '<span class="color-success bold">+ '.price($calc_crd).'</span> | <span class="color-danger bold">- '.price($calc_deb).'</span>';
+	print '</td></tr>';
+
+	// Bank external reference
+	print '<tr><td>'.$langs->trans("BankStatementRefExt").'</td><td class="right nowrap">';
+	print !empty($object->ref_ext) ? '<b>'.dol_escape_htmltag($object->ref_ext).'</b>' : '<span class="opacitymedium">&mdash;</span>';
 	print '</td></tr>';
 
 	// Attached PDF
@@ -708,7 +792,30 @@ if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STAT
 			print '</a>';
 		}
 	} else {
-		print '<a href="#bankstatement-documents" class="opacitymedium"><span class="fas fa-paperclip paddingright"></span>'.$langs->trans("Upload").'</a>';
+		print '<span class="opacitymedium">'.$langs->trans("NoPDFFileAttached").'</span> ';
+		print '<a href="#bankstatement-documents" class="font-small">('.$langs->trans("AttachPDFBelow").')</a>';
+	}
+	print '</td></tr>';
+
+	// Author / creation & validation dates
+	print '<tr><td>'.$langs->trans("Info").'</td><td class="right font-small opacitymedium">';
+	$author_html = '';
+	if (!empty($object->fk_user_author)) {
+		$uauthor = new User($db);
+		if ($uauthor->fetch($object->fk_user_author) > 0) {
+			$author_html = $uauthor->getNomUrl(1);
+		}
+	}
+	print $langs->trans("CreatedByOn", ($author_html ? $author_html : '&mdash;'), dol_print_date($object->date_creation, 'dayhour'));
+	if (!empty($object->date_valid)) {
+		$valid_html = '';
+		if (!empty($object->fk_user_valid)) {
+			$uvalid = new User($db);
+			if ($uvalid->fetch($object->fk_user_valid) > 0) {
+				$valid_html = $uvalid->getNomUrl(1);
+			}
+		}
+		print '<br>'.$langs->trans("ValidatedByOn", ($valid_html ? $valid_html : '&mdash;'), dol_print_date($object->date_valid, 'dayhour'));
 	}
 	print '</td></tr>';
 
@@ -783,6 +890,9 @@ print load_fiche_titre($langs->trans("BankStatementLines").' ('.$num_lines.')'.$
 
 if ($object->status == BankRecord::STATUS_DRAFT && !$lines_count_matches) {
 	print '<div class="warning marginbottom"><span class="fas fa-exclamation-triangle paddingright"></span> '.$warn_msg.'</div>';
+}
+if ($out_of_period_count > 0) {
+	print '<div class="error marginbottom"><span class="fas fa-exclamation-triangle paddingright"></span> '.$langs->trans("OutOfPeriodLinesWarning", (string) $out_of_period_count, dol_print_date($object->dt_from, 'day'), dol_print_date($object->dt_to, 'day')).'</div>';
 }
 
 $can_add_or_edit = ($can_edit && $object->status != BankRecord::STATUS_VALIDATED);
@@ -874,10 +984,16 @@ if ($num_lines > 0) {
 			print '</tr>';
 		} else {
 			// Normal row
+			$bdate_ymd = !empty($line->bdate) ? dol_print_date($line->bdate, '%Y-%m-%d') : '';
+			$is_out_of_period = ($bdate_ymd !== '' && (($dt_from_ymd !== '' && $bdate_ymd < $dt_from_ymd) || ($dt_to_ymd !== '' && $bdate_ymd > $dt_to_ymd)));
 			print '<tr class="oddeven">';
 			print '<td class="center font-small opacitymedium">'.$line->id.'</td>';
 			// Booking date
-			print '<td class="nowrap">'.dol_print_date($line->bdate, 'day').'</td>';
+			print '<td class="nowrap">'.dol_print_date($line->bdate, 'day');
+			if ($is_out_of_period) {
+				print ' <span class="badge badge-status8 font-small" title="'.dol_escape_htmltag($langs->trans("OutOfPeriodDate")).'"><span class="fas fa-exclamation-triangle"></span></span>';
+			}
+			print '</td>';
 			// Value date
 			print '<td class="nowrap opacitymedium">'.dol_print_date($line->vdate, 'day').'</td>';
 			// Label & Remittance

@@ -640,6 +640,8 @@ class BankRecord extends CommonObject
 	{
 		$stats = array(
 			'nb_operations' => 0,
+			'nb_reconciled' => 0,
+			'remaining_amount' => 0.0,
 			'calculated_debit' => 0.0,
 			'calculated_credit' => 0.0,
 			'calculated_end_balance' => 0.0,
@@ -651,7 +653,9 @@ class BankRecord extends CommonObject
 		}
 
 		$id = (int) $this->id;
-		$sql = "SELECT COUNT(rowid) as nb, SUM(ABS(amount_debit)) as debit, SUM(ABS(amount_credit)) as credit ";
+		$sql = "SELECT COUNT(rowid) as nb, SUM(ABS(amount_debit)) as debit, SUM(ABS(amount_credit)) as credit, ";
+		$sql .= "SUM(CASE WHEN status = 1 OR (fk_bank IS NOT NULL AND fk_bank > 0) THEN 1 ELSE 0 END) as nb_reconciled, ";
+		$sql .= "SUM(CASE WHEN status != 1 AND (fk_bank IS NULL OR fk_bank <= 0) THEN (ABS(amount_debit) + ABS(amount_credit)) ELSE 0 END) as remaining_amount ";
 		$sql .= "FROM ".MAIN_DB_PREFIX."bank_import ";
 		$sql .= "WHERE (fk_bank_record_statement = ".$id." OR fk_bank_record_import = ".$id.") ";
 		$sql .= "AND deleted_date IS NULL";
@@ -661,6 +665,8 @@ class BankRecord extends CommonObject
 			$obj = $this->db->fetch_object($resql);
 			if ($obj) {
 				$stats['nb_operations'] = (int) $obj->nb;
+				$stats['nb_reconciled'] = (int) $obj->nb_reconciled;
+				$stats['remaining_amount'] = (float) $obj->remaining_amount;
 				$stats['calculated_debit'] = (float) $obj->debit;
 				$stats['calculated_credit'] = (float) $obj->credit;
 				$stats['total_debit'] = (float) $obj->debit;
@@ -677,6 +683,58 @@ class BankRecord extends CommonObject
 		}
 
 		return $stats;
+	}
+
+	/**
+	 * Fetch the immediate previous statement on the same bank account
+	 *
+	 * @return BankRecord|null Previous BankRecord or null if none
+	 */
+	public function fetchPreviousStatement()
+	{
+		if (empty($this->id) || empty($this->fk_bank) || empty($this->dt_from)) {
+			return null;
+		}
+
+		$sql = "SELECT rowid FROM ".MAIN_DB_PREFIX.$this->table_element." ";
+		$sql .= "WHERE fk_bank = ".((int) $this->fk_bank)." ";
+		$sql .= "AND rowid != ".((int) $this->id)." ";
+		$sql .= "AND dt_to < '".dol_print_date($this->dt_from, '%Y-%m-%d')."' ";
+		$sql .= "ORDER BY dt_to DESC, rowid DESC LIMIT 1";
+
+		$resql = $this->db->query($sql);
+		if ($resql) {
+			$obj = $this->db->fetch_object($resql);
+			$this->db->free($resql);
+			if ($obj && !empty($obj->rowid)) {
+				$prev = new BankRecord($this->db);
+				if ($prev->fetch((int) $obj->rowid) > 0) {
+					return $prev;
+				}
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Sync $this->last_main_doc with PDF files stored in $upload_dir
+	 *
+	 * @param  string $upload_dir Directory path for statement documents
+	 * @param  User   $user       User performing the update
+	 * @return void
+	 */
+	public function syncLastMainDoc($upload_dir, User $user)
+	{
+		if (empty($this->id) || empty($upload_dir)) {
+			return;
+		}
+		$pdf_files = is_dir($upload_dir) ? glob($upload_dir.'/*.pdf') : array();
+		$new_main_doc = !empty($pdf_files) ? $this->fk_bank.'/statement/'.$this->id.'/'.basename((string) end($pdf_files)) : null;
+		if ($this->last_main_doc !== $new_main_doc) {
+			$this->last_main_doc = $new_main_doc;
+			$this->update($user);
+		}
 	}
 
 	/**
