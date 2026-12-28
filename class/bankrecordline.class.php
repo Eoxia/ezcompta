@@ -306,7 +306,7 @@ class BankRecordLine extends CommonObjectLine
 		$this->bdate = !empty($obj->bdate) ? $this->db->jdate($obj->bdate) : null;
 		$this->vdate = !empty($obj->vdate) ? $this->db->jdate($obj->vdate) : null;
 		$this->date_scraped = !empty($obj->date_scraped) ? $this->db->jdate($obj->date_scraped) : null;
-		$this->original_amount = isset($obj->original_amount) && $obj->original_amount !== null ? (float) $obj->original_amount : null;
+		$this->original_amount = isset($obj->original_amount) ? (float) $obj->original_amount : null;
 		$this->original_currency = isset($obj->original_currency) ? $obj->original_currency : null;
 		$this->amount_debit = (float) $obj->amount_debit;
 		$this->amount_credit = (float) $obj->amount_credit;
@@ -314,8 +314,8 @@ class BankRecordLine extends CommonObjectLine
 		if ($this->amount_credit == 0.0 && $this->amount_debit == 0.0 && $this->original_amount !== null) {
 			$this->amount = $this->original_amount;
 		}
-		$this->balance = isset($obj->balance) && $obj->balance !== null ? (float) $obj->balance : null;
-		$this->charges_amount = isset($obj->charges_amount) && $obj->charges_amount !== null ? (float) $obj->charges_amount : null;
+		$this->balance = isset($obj->balance) ? (float) $obj->balance : null;
+		$this->charges_amount = isset($obj->charges_amount) ? (float) $obj->charges_amount : null;
 		$this->deleted_date = !empty($obj->deleted_date) ? $this->db->jdate($obj->deleted_date) : null;
 		$this->fk_duplicate_of = !empty($obj->fk_duplicate_of) ? (int) $obj->fk_duplicate_of : null;
 		$this->fk_soc = !empty($obj->fk_soc) ? (int) $obj->fk_soc : null;

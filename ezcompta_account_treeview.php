@@ -39,8 +39,15 @@ if (! defined('NOREQUIREMENU'))            define('NOREQUIREMENU', '1');				// I
 //if (! defined('NOBROWSERNOTIF'))     		 define('NOBROWSERNOTIF', '1');				// Disable browser notification
 
 $res=0;
-if (! $res && file_exists("../main.inc.php")): $res=@include '../main.inc.php'; endif;
-if (! $res && file_exists("../../main.inc.php")): $res=@include '../../main.inc.php'; endif;
+if (! $res && ! empty($_SERVER["CONTEXT_DOCUMENT_ROOT"])) { $res = @include str_replace("..", "", $_SERVER["CONTEXT_DOCUMENT_ROOT"])."/main.inc.php"; }
+if (! $res && file_exists("../../main.inc.php")) { $res = @include '../../main.inc.php'; }
+
+/**
+ * @var Conf $conf
+ * @var DoliDB $db
+ * @var Translate $langs
+ * @var User $user
+ */
 
 // Security check
 if ($user->socid > 0 || !$user->hasRight('ezcompta', 'read')) {

@@ -69,17 +69,17 @@ class BankRecord extends CommonObject
 	public $picto = 'fa-file-invoice-dollar';
 
 	/**
-	 * @var int 1 = entity is managed
+	 * @var int<0, 1>|string|null 1 = entity is managed
 	 */
 	public $ismultientitymanaged = 1;
 
 	/**
-	 * @var int 1 when object is initialized as specimen
+	 * @var int<0, 1> 1 when object is initialized as specimen
 	 */
 	public $specimen = 0;
 
 	/**
-	 * @var array<string,array{type:string,label?:string,enabled?:string|int,position?:int,notnull?:int,visible?:int}> Minimal field descriptors required by Dolibarr ActionComm/show_actions_done
+	 * @var array<string,array{type:string,label:string,enabled:int<0,2>|string,position:int,notnull?:int<-1,1>,visible:int<-6,6>|string}> Minimal field descriptors required by Dolibarr ActionComm/show_actions_done
 	 */
 	public $fields = array(
 		'rowid'   => array('type' => 'integer', 'label' => 'TechnicalID', 'enabled' => 1, 'position' => 1, 'notnull' => 1, 'visible' => 0),
@@ -922,13 +922,15 @@ class BankRecord extends CommonObject
 		if ($result) {
 			if ($this->db->num_rows($result)) {
 				$obj = $this->db->fetch_object($result);
-				$this->id = (int) $obj->rowid;
-				$this->user_creation_id = !empty($obj->fk_user_author) ? (int) $obj->fk_user_author : null;
-				$this->user_modification_id = !empty($obj->fk_user_modif) ? (int) $obj->fk_user_modif : null;
-				$this->user_validation_id = !empty($obj->fk_user_valid) ? (int) $obj->fk_user_valid : null;
-				$this->date_creation = $this->db->jdate($obj->datec);
-				$this->date_modification = empty($obj->datem) ? '' : $this->db->jdate($obj->datem);
-				$this->date_validation = empty($obj->datev) ? '' : $this->db->jdate($obj->datev);
+				if ($obj) {
+					$this->id = (int) $obj->rowid;
+					$this->user_creation_id = !empty($obj->fk_user_author) ? (int) $obj->fk_user_author : null;
+					$this->user_modification_id = !empty($obj->fk_user_modif) ? (int) $obj->fk_user_modif : null;
+					$this->user_validation_id = !empty($obj->fk_user_valid) ? (int) $obj->fk_user_valid : null;
+					$this->date_creation = $this->db->jdate($obj->datec);
+					$this->date_modification = empty($obj->datem) ? '' : $this->db->jdate($obj->datem);
+					$this->date_validation = empty($obj->datev) ? '' : $this->db->jdate($obj->datev);
+				}
 			}
 			$this->db->free($result);
 		} else {

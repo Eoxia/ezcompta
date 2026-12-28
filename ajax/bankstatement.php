@@ -87,7 +87,7 @@ top_httphead();
 
 // Update the object field with the new value
 if ($objectId && $field && isset($value)) {
-	$object->fetch($objectId);
+	$object->fetch((int) $objectId);
 	if ($object->id > 0) {
 		$object->$field = $value;
 	}

@@ -195,10 +195,10 @@ if ($action == 'add' && $can_edit) {
 	$tot_crd = GETPOST('total_credit', 'alpha');
 	$nb_op = GETPOST('nb_operations', 'alpha');
 
-	$object->opening_balance = ($op_bal !== '' ? price2num($op_bal) : null);
-	$object->closing_balance = ($cl_bal !== '' ? price2num($cl_bal) : null);
-	$object->total_debit = ($tot_deb !== '' ? price2num($tot_deb) : null);
-	$object->total_credit = ($tot_crd !== '' ? price2num($tot_crd) : null);
+	$object->opening_balance = ($op_bal !== '' ? (float) price2num($op_bal) : null);
+	$object->closing_balance = ($cl_bal !== '' ? (float) price2num($cl_bal) : null);
+	$object->total_debit = ($tot_deb !== '' ? (float) price2num($tot_deb) : null);
+	$object->total_credit = ($tot_crd !== '' ? (float) price2num($tot_crd) : null);
 	$object->nb_operations = ($nb_op !== '' ? GETPOSTINT('nb_operations') : null);
 	$object->note_public = GETPOST('note_public', 'restricthtml');
 	$object->note_private = GETPOST('note_private', 'restricthtml');
@@ -270,10 +270,10 @@ if ($action == 'auto_link' && $can_edit && $object->status == BankRecord::STATUS
 	$nb_linked = $object->auto_link_lines();
 	if ($nb_linked >= 0) {
 		if ($nb_linked > 0) {
-			$object->prepareActionMessage('EZCOMPTA_BANKRECORD_AUTOLINK', null, $langs->transnoentities("LinesLinkedCount", $nb_linked));
+			$object->prepareActionMessage('EZCOMPTA_BANKRECORD_AUTOLINK', null, $langs->transnoentities("LinesLinkedCount", (string) $nb_linked));
 			$object->call_trigger('EZCOMPTA_BANKRECORD_AUTOLINK', $user);
 		}
-		setEventMessages($langs->trans("LinesLinkedCount", $nb_linked), null, 'mesgs');
+		setEventMessages($langs->trans("LinesLinkedCount", (string) $nb_linked), null, 'mesgs');
 	} else {
 		setEventMessages($object->error, $object->errors, 'errors');
 	}
@@ -337,10 +337,10 @@ if ($action == 'update_header' && $can_edit && $object->status != BankRecord::ST
 	$tot_crd = GETPOST('total_credit', 'alpha');
 	$nb_op = GETPOST('nb_operations', 'alpha');
 
-	$object->opening_balance = ($op_bal !== '' ? price2num($op_bal) : null);
-	$object->closing_balance = ($cl_bal !== '' ? price2num($cl_bal) : null);
-	$object->total_debit = ($tot_deb !== '' ? price2num($tot_deb) : null);
-	$object->total_credit = ($tot_crd !== '' ? price2num($tot_crd) : null);
+	$object->opening_balance = ($op_bal !== '' ? (float) price2num($op_bal) : null);
+	$object->closing_balance = ($cl_bal !== '' ? (float) price2num($cl_bal) : null);
+	$object->total_debit = ($tot_deb !== '' ? (float) price2num($tot_deb) : null);
+	$object->total_credit = ($tot_crd !== '' ? (float) price2num($tot_crd) : null);
 	$object->nb_operations = ($nb_op !== '' ? GETPOSTINT('nb_operations') : null);
 	$object->note_public = GETPOST('note_public', 'restricthtml');
 	$object->note_private = GETPOST('note_private', 'restricthtml');
