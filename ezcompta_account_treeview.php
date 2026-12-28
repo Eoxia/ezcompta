@@ -39,11 +39,20 @@ if (! defined('NOREQUIREMENU'))            define('NOREQUIREMENU', '1');				// I
 //if (! defined('NOBROWSERNOTIF'))     		 define('NOBROWSERNOTIF', '1');				// Disable browser notification
 
 $res=0;
-if (! $res && file_exists("../main.inc.php")): $res=@include '../main.inc.php'; endif;
-if (! $res && file_exists("../../main.inc.php")): $res=@include '../../main.inc.php'; endif;
+if (! $res && ! empty($_SERVER["CONTEXT_DOCUMENT_ROOT"])) { $res = @include str_replace("..", "", $_SERVER["CONTEXT_DOCUMENT_ROOT"])."/main.inc.php"; }
+if (! $res && file_exists("../../main.inc.php")) { $res = @include '../../main.inc.php'; }
 
-// Protection if external user
-if ($user->socid > 0): accessforbidden(); endif;
+/**
+ * @var Conf $conf
+ * @var DoliDB $db
+ * @var Translate $langs
+ * @var User $user
+ */
+
+// Security check
+if ($user->socid > 0 || !$user->hasRight('ezcompta', 'read')) {
+	accessforbidden();
+}
 
 require_once DOL_DOCUMENT_ROOT.'/accountancy/class/accountancysystem.class.php';
 require_once DOL_DOCUMENT_ROOT.'/accountancy/class/accountingaccount.class.php';
@@ -90,9 +99,9 @@ $currentGroup = isset($firstLevel[$startwith]) ? $firstLevel[$startwith] : array
 // Get maximum length for this accounting system
 $maxNumberAccountingAccounts = $ezcompta->getMaximumLengthForAccountingAccounts($accountancySystem->pcg_version);
 
-//
-$permissiontoadd = $user->hasRight('accounting', 'chartofaccount');
-$permissiontodelete = $user->hasRight('accounting', 'chartofaccount');
+// Permissions
+$permissiontoadd = $user->hasRight('ezcompta', 'write');
+$permissiontodelete = $user->hasRight('ezcompta', 'write');
 
 /*******************************************************************
 * ACTIONS

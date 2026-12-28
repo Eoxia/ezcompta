@@ -101,7 +101,7 @@ $fieldtype = (!empty($ref) ? 'ref' : 'rowid');
 if ($user->socid) {
 	$socid = $user->socid;
 }
-if (!$user->hasRight('banque', 'lire')) {
+if (!$user->hasRight('ezcompta', 'report', 'read')) {
 	accessforbidden();
 }
 

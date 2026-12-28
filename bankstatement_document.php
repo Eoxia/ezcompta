@@ -133,6 +133,7 @@ $extrafields->fetch_name_optionals_label($object->table_element);
 // Load object
 include DOL_DOCUMENT_ROOT.'/core/actions_fetchobject.inc.php'; // Must be 'include', not 'include_once'. Include fetch and fetch_thirdparty but not fetch_optionals
 
+$upload_dir = '';
 if ($id > 0 || !empty($ref)) {
 	if (!empty($object->fk_bank) && !empty($conf->bank->dir_output)) {
 		$upload_dir = $conf->bank->dir_output.'/'.$object->fk_bank.'/statement/'.$object->id;
@@ -142,16 +143,8 @@ if ($id > 0 || !empty($ref)) {
 }
 
 // Permissions
-// (There are several ways to check permission.)
-// Set $enablepermissioncheck to 1 to enable a minimum low level of checks
-$enablepermissioncheck = getDolGlobalInt('EZCOMPTA_ENABLE_PERMISSION_CHECK');
-if ($enablepermissioncheck) {
-	$permissiontoread = $user->hasRight('ezcompta', 'bankstatement', 'read');
-	$permissiontoadd  = $user->hasRight('ezcompta', 'bankstatement', 'write'); // Used by the include of actions_addupdatedelete.inc.php and actions_linkedfiles.inc.php
-} else {
-	$permissiontoread = 1;
-	$permissiontoadd  = 1;
-}
+$permissiontoread = $user->hasRight('ezcompta', 'bankrecord', 'read');
+$permissiontoadd  = $user->hasRight('ezcompta', 'bankrecord', 'write'); // Used by the include of actions_addupdatedelete.inc.php and actions_linkedfiles.inc.php
 
 // Security check (enable the most restrictive one)
 //if ($user->socid > 0) accessforbidden();

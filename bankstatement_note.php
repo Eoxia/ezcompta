@@ -25,7 +25,7 @@
 // Load Dolibarr environment
 $res = 0;
 // Try main.inc.php into web root known defined into CONTEXT_DOCUMENT_ROOT (not always defined)
-if (!$res && !empty($_SERVER["CONTEXT_DOCUMENT_ROOT"])) {
+if (!empty($_SERVER["CONTEXT_DOCUMENT_ROOT"])) {
 	$res = @include $_SERVER["CONTEXT_DOCUMENT_ROOT"]."/main.inc.php";
 }
 // Try main.inc.php into web root detected using web root calculated from SCRIPT_FILENAME
@@ -57,6 +57,14 @@ if (!$res) {
 	die("Include of main fails");
 }
 
+/**
+ * @var Conf $conf
+ * @var DoliDB $db
+ * @var HookManager $hookmanager
+ * @var Translate $langs
+ * @var User $user
+ */
+
 dol_include_once('/ezcompta/class/bankrecord.class.php');
 dol_include_once('/ezcompta/lib/ezcompta_bankstatement.lib.php');
 
@@ -70,9 +78,14 @@ $object = new BankRecord($db);
 
 $hookmanager->initHooks(array('bankstatementnote', 'globalcard'));
 
+// Security check
+if (!$user->hasRight('ezcompta', 'bankrecord', 'read')) {
+	accessforbidden();
+}
+
 include DOL_DOCUMENT_ROOT.'/core/actions_fetchobject.inc.php';
 
-$can_edit = ($user->admin || $user->hasRight('ezcompta', 'write') || $user->hasRight('banque', 'modifier'));
+$can_edit = $user->hasRight('ezcompta', 'bankrecord', 'write');
 $permissionnote = $can_edit;
 
 /*

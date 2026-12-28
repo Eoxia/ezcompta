@@ -212,7 +212,7 @@ $tmpobjectkey = GETPOST('object', 'aZ09');
 if (empty($tmpobjectkey)) {
 	$tmpobjectkey = 'bankstatement';
 }
-if ($tmpobjectkey && !array_key_exists($tmpobjectkey, $myTmpObjects)) {
+if (!array_key_exists($tmpobjectkey, $myTmpObjects)) {
 	accessforbidden('Bad value for object. Hack attempt ?');
 }
 
@@ -289,11 +289,10 @@ if (!empty($formSetup->items)) {
 }
 
 foreach ($myTmpObjects as $myTmpObjectKey => $myTmpObjectArray) {
-	if ($myTmpObjectArray['includerefgeneration']) {
-		/*
-		 * Numbering model
-		 */
-		print load_fiche_titre($langs->trans("BankStatementNumberingModules"), '', '');
+	/*
+	 * Numbering model
+	 */
+	print load_fiche_titre($langs->trans("BankStatementNumberingModules"), '', '');
 
 		print '<table class="noborder centpercent">';
 		print '<tr class="liste_titre">';
@@ -413,11 +412,6 @@ foreach ($myTmpObjects as $myTmpObjectKey => $myTmpObjectArray) {
 			}
 		}
 		print "</table><br>\n";
-	}
-}
-
-if (empty($setupnotempty) && empty($myTmpObjects)) {
-	print '<br>' . $langs->trans("NothingToSetup");
 }
 
 // Page end

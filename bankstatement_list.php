@@ -76,7 +76,7 @@ dol_include_once('/ezcompta/lib/ezcompta.lib.php');
 dol_include_once('/ezcompta/lib/ezcompta_bankstatement.lib.php');
 
 // Security check
-if (!$user->hasRight('banque', 'lire') && !$user->hasRight('banque', 'read')) {
+if (!$user->hasRight('ezcompta', 'bankrecord', 'read')) {
 	accessforbidden();
 }
 
@@ -115,8 +115,8 @@ if (empty($sortorder)) {
 	$sortorder = 'DESC';
 }
 
-$can_delete = ($user->hasRight('banque', 'supprimer') || $user->hasRight('banque', 'delete'));
-$can_edit = ($user->hasRight('banque', 'modifier') || $user->hasRight('banque', 'write'));
+$can_delete = $user->hasRight('ezcompta', 'bankrecord', 'delete');
+$can_edit = $user->hasRight('ezcompta', 'bankrecord', 'write');
 
 
 /*

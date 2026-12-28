@@ -56,11 +56,11 @@ $accounting = new AccountingAccount($db);
 // Distinct de $res, qui porte le resultat du chargement de main.inc.php
 $toggleResult = 0;
 
-if ($toggleaction == 'disable' && $user->hasRight('accounting', 'chartofaccount')) {
+if ($toggleaction == 'disable' && $user->hasRight('ezcompta', 'write')) {
 	if ($accounting->fetch($accountID)) {
 		$toggleResult = $accounting->accountDeactivate($accountID, 0);
 	}
-} elseif ($toggleaction == 'enable' && $user->hasRight('accounting', 'chartofaccount')) {
+} elseif ($toggleaction == 'enable' && $user->hasRight('ezcompta', 'write')) {
 	if ($accounting->fetch($accountID)) {
 		$toggleResult = $accounting->accountActivate($accountID, 0);
 	}

@@ -145,12 +145,6 @@ parameters:
 			path: bankstatement_document.php
 
 		-
-			message: '#^Variable \$upload_dir might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
-			path: bankstatement_document.php
-
-		-
 			message: '#^Cannot access property \$nbtotalofrecords on object\|false\.$#'
 			identifier: property.nonObject
 			count: 1
@@ -733,33 +727,9 @@ parameters:
 			path: ezcompta_account_treeview.php
 
 		-
-			message: '#^Path in include\(\) "\.\./main\.inc\.php" is not a file or it does not exist\.$#'
-			identifier: include.fileNotFound
-			count: 1
-			path: ezcompta_account_treeview.php
-
-		-
 			message: '#^Variable \$currentAccount might not be defined\.$#'
 			identifier: variable.undefined
 			count: 1
-			path: ezcompta_account_treeview.php
-
-		-
-			message: '#^Variable \$db might not be defined\.$#'
-			identifier: variable.undefined
-			count: 4
-			path: ezcompta_account_treeview.php
-
-		-
-			message: '#^Variable \$langs might not be defined\.$#'
-			identifier: variable.undefined
-			count: 7
-			path: ezcompta_account_treeview.php
-
-		-
-			message: '#^Variable \$user might not be defined\.$#'
-			identifier: variable.undefined
-			count: 3
 			path: ezcompta_account_treeview.php
 
 		-
