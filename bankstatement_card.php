@@ -123,6 +123,54 @@ if ($action != 'create' && $action != 'add') {
  * Actions
  */
 
+// Action: Export statement lines as CSV
+if ($action == 'export_csv' && !empty($object->id)) {
+	$object->fetch_lines();
+	$filename = dol_sanitizeFileName($object->ref.'_operations.csv');
+	header('Content-Type: text/csv; charset=UTF-8');
+	header('Content-Disposition: attachment; filename="'.$filename.'"');
+	header('Cache-Control: max-age=0');
+
+	$out = fopen('php://output', 'w');
+	if ($out !== false) {
+		fwrite($out, "\xEF\xBB\xBF");
+		$delimiter = ';';
+		fputcsv($out, array(
+			$langs->transnoentitiesnoconv("LineId"),
+			$langs->transnoentitiesnoconv("Date"),
+			$langs->transnoentitiesnoconv("ValueDate"),
+			$langs->transnoentitiesnoconv("Label"),
+			$langs->transnoentitiesnoconv("IsoRef"),
+			$langs->transnoentitiesnoconv("Debit"),
+			$langs->transnoentitiesnoconv("Credit"),
+		), $delimiter);
+
+		foreach ($object->lines as $line) {
+			/** @var BankRecordLine $line */
+			$ref_iso = !empty($line->end_to_end_id) ? $line->end_to_end_id : (!empty($line->check_number) ? $line->check_number : '');
+			$label_full = (string) $line->label;
+			if (!empty($line->note) && $line->note != $line->label) {
+				$label_full .= ' - '.$line->note;
+			}
+			$label_full = (string) preg_replace("/[\r\n]+/", ' ', $label_full);
+			$deb = ($line->amount < 0) ? number_format(abs((float) $line->amount), 2, ',', '') : '';
+			$crd = ($line->amount > 0) ? number_format((float) $line->amount, 2, ',', '') : '';
+			fputcsv($out, array(
+				(int) $line->id,
+				dol_print_date($line->bdate, '%d/%m/%Y'),
+				dol_print_date($line->vdate, '%d/%m/%Y'),
+				$label_full,
+				$ref_iso,
+				$deb,
+				$crd,
+			), $delimiter);
+		}
+		fclose($out);
+	}
+	$db->close();
+	exit;
+}
+
 // Standard Dolibarr file upload / delete / link actions
 if (!empty($object->id) && !empty($upload_dir)) {
 	$backtopage = $_SERVER['PHP_SELF'].'?mainmenu=accountancy&id='.$object->id;
@@ -910,7 +958,14 @@ $warning_title = '';
 if ($object->status == BankRecord::STATUS_DRAFT && !$lines_count_matches) {
 	$warning_title = ' <span class="color-danger bold font-normal marginleftonly"><span class="fas fa-exclamation-triangle"></span> '.dol_escape_htmltag($warn_msg).'</span>';
 }
-print load_fiche_titre($langs->trans("BankStatementLines").' ('.$num_lines.')'.$warning_title, '', 'fa-list-ol');
+$export_csv_btn = '';
+if ($num_lines > 0) {
+	$export_csv_url = $_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=export_csv&token='.newToken();
+	$export_csv_btn = '<a class="btnTitle" href="'.$export_csv_url.'" title="'.dol_escape_htmltag($langs->trans("ExportCSV")).'">';
+	$export_csv_btn .= '<span class="fas fa-file-csv paddingright"></span>'.$langs->trans("ExportCSV");
+	$export_csv_btn .= '</a>';
+}
+print load_fiche_titre($langs->trans("BankStatementLines").' ('.$num_lines.')'.$warning_title, $export_csv_btn, 'fa-list-ol');
 
 if ($object->status == BankRecord::STATUS_DRAFT && !$lines_count_matches) {
 	print '<div class="warning marginbottom"><span class="fas fa-exclamation-triangle paddingright"></span> '.$warn_msg.'</div>';
