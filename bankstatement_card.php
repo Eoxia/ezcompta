@@ -163,13 +163,25 @@ if ($action == 'add' && $can_edit) {
 				}
 			}
 			setEventMessages($langs->trans("RecordSaved"), null, 'mesgs');
-			header("Location: ".$_SERVER["PHP_SELF"]."?id=".$object->id);
+			header("Location: ".$_SERVER["PHP_SELF"]."?mainmenu=accountancy&id=".$object->id);
 			exit;
 		} else {
 			setEventMessages($object->error, $object->errors, 'errors');
 			$action = 'create';
 		}
 	}
+}
+
+// Action: Auto-link existing imported lines from llx_bank_import
+if ($action == 'auto_link' && $can_edit && $object->status == BankRecord::STATUS_DRAFT) {
+	$nb_linked = $object->auto_link_lines();
+	if ($nb_linked >= 0) {
+		setEventMessages($langs->trans("LinesLinkedCount", $nb_linked), null, 'mesgs');
+	} else {
+		setEventMessages($object->error, $object->errors, 'errors');
+	}
+	header("Location: ".$_SERVER["PHP_SELF"]."?mainmenu=accountancy&id=".$object->id);
+	exit;
 }
 
 // Action: Validate statement
@@ -299,7 +311,7 @@ if ($action == 'addline' && $can_edit && $object->status != BankRecord::STATUS_V
 		);
 		if ($res > 0) {
 			setEventMessages($langs->trans("RecordSaved"), null, 'mesgs');
-			header("Location: ".$_SERVER["PHP_SELF"]."?id=".$object->id);
+			header("Location: ".$_SERVER["PHP_SELF"]."?mainmenu=accountancy&id=".$object->id);
 			exit;
 		} else {
 			setEventMessages($object->error, $object->errors, 'errors');
@@ -358,7 +370,7 @@ if ($action == 'updateline' && $can_edit && $object->status != BankRecord::STATU
 		);
 		if ($res > 0) {
 			setEventMessages($langs->trans("RecordSaved"), null, 'mesgs');
-			header("Location: ".$_SERVER["PHP_SELF"]."?id=".$object->id);
+			header("Location: ".$_SERVER["PHP_SELF"]."?mainmenu=accountancy&id=".$object->id);
 			exit;
 		} else {
 			setEventMessages($object->error, $object->errors, 'errors');
@@ -737,21 +749,22 @@ print dol_get_fiche_end();
 print '<div class="tabsAction">';
 
 if ($can_edit && $object->status != BankRecord::STATUS_VALIDATED && $action != 'edit_header') {
-	print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'&action=edit_header">'.$langs->trans("Modify").'</a>';
+	print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=edit_header">'.$langs->trans("Modify").'</a>';
 }
 
 if ($can_edit && $object->status == BankRecord::STATUS_DRAFT) {
+	print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=auto_link&token='.newToken().'">'.$langs->trans("AutoLinkImportedLines").'</a>';
 	if ($lines_count_matches) {
-		print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'&action=validate">'.$langs->trans("Validate").'</a>';
+		print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=validate">'.$langs->trans("Validate").'</a>';
 	} else {
 		print '<a class="butActionRefused classfortooltip" href="#" title="'.dol_escape_htmltag($warn_msg).'">'.$langs->trans("Validate").'</a>';
 	}
 } elseif ($can_edit && $object->status == BankRecord::STATUS_VALIDATED) {
-	print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'&action=reopen">'.$langs->trans("ReOpen").'</a>';
+	print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=reopen">'.$langs->trans("ReOpen").'</a>';
 }
 
 if ($can_delete) {
-	print '<a class="butActionDelete" href="'.$_SERVER["PHP_SELF"].'?id='.$object->id.'&action=delete">'.$langs->trans("Delete").'</a>';
+	print '<a class="butActionDelete" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=delete">'.$langs->trans("Delete").'</a>';
 }
 
 print '</div>';

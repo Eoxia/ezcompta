@@ -447,7 +447,7 @@ print '<input type="submit" class="button button-small" value="'.$langs->trans("
 
 // Action buttons on the right
 print '<div class="floatright inline-block">';
-print '<a href="'.dol_buildpath('/ezcompta/bankstatement_list.php', 1).'" class="button button-small">';
+print '<a href="'.dol_buildpath('/ezcompta/bankstatement_list.php', 1).'?mainmenu=accountancy" class="button button-small">';
 print '<span class="fas fa-list paddingright"></span> '.$langs->trans("List");
 print '</a> ';
 if ($user->hasRight('banque', 'modifier') || $user->hasRight('banque', 'write')) {
@@ -481,10 +481,11 @@ if ($res_rec) {
 	}
 }
 
-// Check transactions from llx_bank for justification pieces
+// Check transactions from llx_bank (existing Dolibarr entries & legacy num_releve)
 $justified_by_period = array();
 $sql_just = "SELECT DATE_FORMAT(b.datev, '%Y-%m') as ym, COUNT(DISTINCT b.rowid) as total_lines, ";
-$sql_just .= "COUNT(DISTINCT CASE WHEN bu.rowid IS NOT NULL THEN b.rowid END) as justified_lines ";
+$sql_just .= "COUNT(DISTINCT CASE WHEN bu.rowid IS NOT NULL THEN b.rowid END) as justified_lines, ";
+$sql_just .= "MIN(NULLIF(b.num_releve, '')) as legacy_releve ";
 $sql_just .= "FROM ".MAIN_DB_PREFIX."bank as b ";
 $sql_just .= "LEFT JOIN ".MAIN_DB_PREFIX."bank_url as bu ON bu.fk_bank = b.rowid ";
 $sql_just .= "WHERE b.fk_account = ".((int) $account_id)." ";
@@ -496,6 +497,26 @@ if ($res_just) {
 		$justified_by_period[$obj_j->ym] = array(
 			'total' => (int) $obj_j->total_lines,
 			'justified' => (int) $obj_j->justified_lines,
+			'legacy_releve' => $obj_j->legacy_releve,
+		);
+	}
+}
+
+// Check imported lines in llx_bank_import (existing imports vs already linked to a new BankRecord)
+$imports_by_period = array();
+$sql_imp = "SELECT DATE_FORMAT(bdate, '%Y-%m') as ym, COUNT(rowid) as total_imp, ";
+$sql_imp .= "SUM(CASE WHEN fk_bank_record_statement IS NOT NULL THEN 1 ELSE 0 END) as linked_imp ";
+$sql_imp .= "FROM ".MAIN_DB_PREFIX."bank_import ";
+$sql_imp .= "WHERE id_account = ".((int) $account_id)." ";
+$sql_imp .= "AND deleted_date IS NULL ";
+$sql_imp .= "AND bdate >= '".$db->idate($first_dt)."' AND bdate <= '".$db->idate($last_dt)."' ";
+$sql_imp .= "GROUP BY ym";
+$res_imp = $db->query($sql_imp);
+if ($res_imp) {
+	while ($obj_i = $db->fetch_object($res_imp)) {
+		$imports_by_period[$obj_i->ym] = array(
+			'total' => (int) $obj_i->total_imp,
+			'linked' => (int) $obj_i->linked_imp,
 		);
 	}
 }
@@ -506,6 +527,7 @@ print '<div class="div-table-responsive-no-min marginbottomonly">';
 print '<table class="tagtable liste centpercent">';
 print '<tr class="liste_titre">';
 print '<th class="liste_titre width100">N° Relevé</th>';
+print '<th class="liste_titre center" style="min-width:150px;">'.$langs->trans("ImportAndDolibarrSource").'</th>';
 print '<th class="liste_titre">Période & Document PDF</th>';
 print '<th class="liste_titre right" style="min-width:140px;">Solde Initial</th>';
 print '<th class="liste_titre right" style="min-width:140px;">Solde Final</th>';
@@ -571,6 +593,28 @@ foreach ($fiscal_periods as $period) {
 	} else {
 		print '<a href="'.$create_month_url.'" class="bold">'.$month_name.'</a><br>';
 		print '<a href="'.$create_month_url.'" class="opacitymedium">Non créé</a>';
+	}
+	print '</td>';
+
+	// Column 2 (separate): Existing imported lines (llx_bank_import) & Dolibarr bank entries (llx_bank)
+	$imp_info = isset($imports_by_period[$k]) ? $imports_by_period[$k] : array('total' => 0, 'linked' => 0);
+	$j_info = isset($justified_by_period[$k]) ? $justified_by_period[$k] : array('total' => 0, 'justified' => 0, 'legacy_releve' => '');
+	print '<td class="center nowrap">';
+	if ($imp_info['total'] > 0) {
+		$pending_imp = $imp_info['total'] - $imp_info['linked'];
+		print '<span class="badge badge-info font-small">'.$imp_info['total'].' imp.</span>';
+		if ($pending_imp > 0) {
+			print ' <span class="badge badge-warning font-small" title="Lignes importées non rattachées à un nouveau relevé">'.$pending_imp.' à lier</span>';
+		}
+	} else {
+		print '<span class="opacitymedium font-small">0 imp.</span>';
+	}
+	if ($j_info['total'] > 0) {
+		print '<br><span class="opacitymedium font-small">'.$j_info['total'].' Dolibarr';
+		if (!empty($j_info['legacy_releve'])) {
+			print ' ('.dol_escape_htmltag($j_info['legacy_releve']).')';
+		}
+		print '</span>';
 	}
 	print '</td>';
 
@@ -671,10 +715,9 @@ foreach ($fiscal_periods as $period) {
 	}
 	print '</td>';
 
-	// Column 7: Justification status (Pièces comptables)
+	// Column 8: Justification status (Pièces comptables) — only shown once the new BankRecord statement exists
 	print '<td class="center">';
-	$j_info = isset($justified_by_period[$k]) ? $justified_by_period[$k] : array('total' => 0, 'justified' => 0);
-	if ($j_info['total'] > 0) {
+	if ($has_record && $j_info['total'] > 0) {
 		$pct = round(($j_info['justified'] / $j_info['total']) * 100);
 		$color_class = $pct == 100 ? 'badge-status4' : ($pct >= 70 ? 'badge-warning' : 'badge-status8');
 		print '<span class="badge '.$color_class.' font-small bold">'.$j_info['justified'].' / '.$j_info['total'].' ('.$pct.'%)</span>';
@@ -687,12 +730,14 @@ foreach ($fiscal_periods as $period) {
 	}
 	print '</td>';
 
-	// Column 8: Status
+	// Column 9: Status of the new BankRecord statement
 	print '<td class="center">';
 	if ($has_record) {
 		print $rec->getLibStatut(3);
+	} elseif ($period['dt_start'] > $now) {
+		print '<span class="badge badge-status0">'.$langs->trans("Upcoming").'</span>';
 	} else {
-		print '<span class="badge badge-status0">À venir</span>';
+		print '<span class="badge badge-status1">'.$langs->trans("ToCreate").'</span>';
 	}
 	print '</td>';
 
