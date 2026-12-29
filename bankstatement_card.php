@@ -949,7 +949,7 @@ print dol_get_fiche_end();
 print '<div class="tabsAction">';
 
 if ($can_edit && $object->status != BankRecord::STATUS_VALIDATED && $action != 'edit_header') {
-	print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=edit_header">'.$langs->trans("Modify").'</a>';
+	print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=edit_header&token='.newToken().'">'.$langs->trans("Modify").'</a>';
 }
 
 if ($can_edit && $object->status == BankRecord::STATUS_DRAFT) {
@@ -958,16 +958,16 @@ if ($can_edit && $object->status == BankRecord::STATUS_DRAFT) {
 
 if ($can_validate && $object->status == BankRecord::STATUS_DRAFT) {
 	if ($lines_count_matches) {
-		print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=validate">'.$langs->trans("Validate").'</a>';
+		print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=validate&token='.newToken().'">'.$langs->trans("Validate").'</a>';
 	} else {
 		print '<a class="butActionRefused classfortooltip" href="#" title="'.dol_escape_htmltag($warn_msg).'">'.$langs->trans("Validate").'</a>';
 	}
 } elseif ($can_validate && $object->status == BankRecord::STATUS_VALIDATED) {
-	print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=reopen">'.$langs->trans("ReOpen").'</a>';
+	print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=reopen&token='.newToken().'">'.$langs->trans("ReOpen").'</a>';
 }
 
 if ($can_delete) {
-	print '<a class="butActionDelete" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=delete">'.$langs->trans("Delete").'</a>';
+	print '<a class="butActionDelete" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=delete&token='.newToken().'">'.$langs->trans("Delete").'</a>';
 }
 
 print '</div>';
@@ -1000,7 +1000,7 @@ if ($out_of_period_count > 0) {
 $can_add_or_edit = ($can_edit && $object->status != BankRecord::STATUS_VALIDATED);
 $can_add_lines = ($can_add_or_edit && !empty($allow_manual_lines));
 $can_delete_lines = ($can_delete && $object->status != BankRecord::STATUS_VALIDATED && (!empty($allow_manual_lines) || $num_lines > (int) $object->nb_operations));
-$show_actions_col = ($can_add_or_edit && (!empty($allow_manual_lines) || $can_delete_lines || $action == 'editline'));
+$show_actions_col = ($can_add_or_edit || $can_delete_lines);
 $total_cols = $show_actions_col ? 8 : 7;
 
 print '<div class="div-table-responsive-no-min">';
@@ -1119,11 +1119,13 @@ if ($num_lines > 0) {
 			// Actions (only when editable)
 			if ($show_actions_col) {
 				print '<td class="center nowrap">';
-				print '<a href="'.$_SERVER["PHP_SELF"]."?mainmenu=accountancy&id=".$object->id."&action=editline&lineid=".$line->id.'" class="editfielda paddingright" title="'.$langs->trans("Edit").'">';
-				print img_picto($langs->trans("Edit"), 'edit');
-				print '</a>';
+				if ($can_add_or_edit) {
+					print '<a href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=editline&lineid='.$line->id.'&token='.newToken().'" class="editfielda paddingright" title="'.$langs->trans("Edit").'">';
+					print img_picto($langs->trans("Edit"), 'edit');
+					print '</a>';
+				}
 				if ($can_delete_lines) {
-					print '<a href="'.$_SERVER["PHP_SELF"]."?mainmenu=accountancy&id=".$object->id."&action=ask_deleteline&lineid=".$line->id.'" class="paddingleft" title="'.$langs->trans("Delete").'">';
+					print '<a href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=ask_deleteline&lineid='.$line->id.'&token='.newToken().'" class="paddingleft" title="'.$langs->trans("Delete").'">';
 					print img_picto($langs->trans("Delete"), 'delete');
 					print '</a>';
 				}
