@@ -126,19 +126,19 @@ $object = new BankRecord($db);
 $error = 0;
 
 $arrayfields = array(
-	't.ref'             => array('label' => $langs->trans("Ref"), 'checked' => 1, 'position' => 10),
-	't.ref_ext'         => array('label' => $langs->trans("BankStatementRefExt"), 'checked' => 0, 'position' => 15),
-	't.fk_bank'         => array('label' => $langs->trans("BankAccount"), 'checked' => 1, 'position' => 20),
-	't.dt_from'         => array('label' => $langs->trans("DateStart"), 'checked' => 1, 'position' => 30),
-	't.dt_to'           => array('label' => $langs->trans("DateEnd"), 'checked' => 1, 'position' => 40),
-	't.opening_balance' => array('label' => $langs->trans("InitialBalance"), 'checked' => 1, 'position' => 50),
-	't.closing_balance' => array('label' => $langs->trans("EndingBalance"), 'checked' => 1, 'position' => 60),
-	't.total_debit'     => array('label' => $langs->trans("Debit"), 'checked' => 1, 'position' => 70),
-	't.total_credit'    => array('label' => $langs->trans("Credit"), 'checked' => 1, 'position' => 80),
-	't.nb_operations'   => array('label' => $langs->trans("NbOfOperations"), 'checked' => 1, 'position' => 90),
-	'gap'               => array('label' => $langs->trans("BalanceGap"), 'checked' => 1, 'position' => 100),
-	'pdf'               => array('label' => $langs->trans("CertifiedPDF"), 'checked' => 1, 'position' => 110),
-	't.status'          => array('label' => $langs->trans("Status"), 'checked' => 1, 'position' => 120),
+	't.ref'             => array('label' => $langs->trans("Ref"), 'checked' => '1', 'position' => 10),
+	't.ref_ext'         => array('label' => $langs->trans("BankStatementRefExt"), 'checked' => '0', 'position' => 15),
+	't.fk_bank'         => array('label' => $langs->trans("BankAccount"), 'checked' => '1', 'position' => 20),
+	't.dt_from'         => array('label' => $langs->trans("DateStart"), 'checked' => '1', 'position' => 30),
+	't.dt_to'           => array('label' => $langs->trans("DateEnd"), 'checked' => '1', 'position' => 40),
+	't.opening_balance' => array('label' => $langs->trans("InitialBalance"), 'checked' => '1', 'position' => 50),
+	't.closing_balance' => array('label' => $langs->trans("EndingBalance"), 'checked' => '1', 'position' => 60),
+	't.total_debit'     => array('label' => $langs->trans("Debit"), 'checked' => '1', 'position' => 70),
+	't.total_credit'    => array('label' => $langs->trans("Credit"), 'checked' => '1', 'position' => 80),
+	't.nb_operations'   => array('label' => $langs->trans("NbOfOperations"), 'checked' => '1', 'position' => 90),
+	'gap'               => array('label' => $langs->trans("BalanceGap"), 'checked' => '1', 'position' => 100),
+	'pdf'               => array('label' => $langs->trans("CertifiedPDF"), 'checked' => '1', 'position' => 110),
+	't.status'          => array('label' => $langs->trans("Status"), 'checked' => '1', 'position' => 120),
 );
 $arrayfields = dol_sort_array($arrayfields, 'position');
 
@@ -188,7 +188,7 @@ if ($action == 'delete' && $confirm == 'yes' && $can_delete && GETPOSTINT('recor
 }
 
 // Mass actions validate / reopen for BankRecord
-if (!$error && ($massaction == 'validate' || $massaction == 'reopen') && $can_validate) {
+if (($massaction == 'validate' || $massaction == 'reopen') && $can_validate) {
 	$arrayofselected = is_array($toselect) ? $toselect : array();
 	if (empty($arrayofselected)) {
 		setEventMessages($langs->trans("NoRecordSelected"), null, 'warnings');
@@ -319,7 +319,7 @@ $title = $langs->trans("BankStatements");
 llxHeader('', $title, '', '', 0, 0, '', '', '', 'mod-ezcompta page-bankstatement-list');
 
 $param = '';
-if ($contextpage && $contextpage != 'ezcomptabankstatementlist') {
+if ($contextpage != 'ezcomptabankstatementlist') {
 	$param .= '&contextpage='.urlencode($contextpage);
 }
 if (!empty($search_ref)) {
@@ -384,7 +384,7 @@ if (in_array($massaction, array('presend', 'predelete'))) {
 $massactionbutton = $form->selectMassAction('', $arrayofmassactions);
 
 $varpage = empty($contextpage) ? $_SERVER["PHP_SELF"] : $contextpage;
-$selectedfields = $form->multiSelectArrayWithCheckbox('selectedfields', $arrayfields, $varpage, $conf->main_checkbox_left_column);
+$selectedfields = $form->multiSelectArrayWithCheckbox('selectedfields', $arrayfields, $varpage, (string) $conf->main_checkbox_left_column);
 if ($massactionbutton) {
 	$selectedfields .= $form->showCheckAddButtons('checkforselect', 1);
 }
