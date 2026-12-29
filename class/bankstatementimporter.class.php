@@ -704,6 +704,10 @@ class BankStatementImporter
 				$cleanCell = strtoupper((string) preg_replace('/\s+/', '', (string) $cell));
 				if ($detectedIban === '' && preg_match('/^[A-Z]{2}[0-9]{2}[A-Z0-9]{10,30}$/', $cleanCell)) {
 					$detectedIban = $cleanCell;
+				} elseif ($detectedAcct === '' && preg_match('/^[0-9]{5}([0-9]{11})$/', $cleanCell, $mRib)) {
+					$detectedAcct = $mRib[1];
+				} elseif ($detectedAcct === '' && preg_match('/^[0-9]{9,14}$/', $cleanCell)) {
+					$detectedAcct = $cleanCell;
 				}
 			}
 
@@ -813,7 +817,7 @@ class BankStatementImporter
 				}
 				$assoc[$key] = isset($row[$cIdx]) ? $row[$cIdx] : '';
 			}
-			$jsonDatas = json_encode($assoc, JSON_UNESCAPED_UNICODE);
+			$jsonDatas = json_encode($assoc);
 
 			$lines[] = array(
 				'fitid'                 => null,
