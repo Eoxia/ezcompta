@@ -138,6 +138,7 @@ if ($action == 'export_csv' && !empty($object->id)) {
 		$delimiter = ';';
 		fputcsv($out, array(
 			$langs->transnoentitiesnoconv("LineId"),
+			$langs->transnoentitiesnoconv("Origin"),
 			$langs->transnoentitiesnoconv("Date"),
 			$langs->transnoentitiesnoconv("ValueDate"),
 			$langs->transnoentitiesnoconv("Label"),
@@ -148,7 +149,8 @@ if ($action == 'export_csv' && !empty($object->id)) {
 
 		foreach ($object->lines as $line) {
 			/** @var BankRecordLine $line */
-			$ref_iso = !empty($line->end_to_end_id) ? $line->end_to_end_id : (!empty($line->check_number) ? $line->check_number : '');
+			$originInfo = ezcomptaGetBankLineOriginInfo($line, $langs);
+			$ref_iso = !empty($line->end_to_end_id) ? $line->end_to_end_id : (!empty($line->acct_svcr_ref) ? $line->acct_svcr_ref : (!empty($line->fitid) ? $line->fitid : (!empty($line->check_number) ? $line->check_number : '')));
 			$label_full = (string) $line->label;
 			if (!empty($line->note) && $line->note != $line->label) {
 				$label_full .= ' - '.$line->note;
@@ -158,6 +160,7 @@ if ($action == 'export_csv' && !empty($object->id)) {
 			$crd = ($line->amount > 0) ? number_format((float) $line->amount, 2, ',', '') : '';
 			fputcsv($out, array(
 				(int) $line->id,
+				$originInfo['label'],
 				dol_print_date($line->bdate, '%d/%m/%Y'),
 				dol_print_date($line->vdate, '%d/%m/%Y'),
 				$label_full,
@@ -1001,7 +1004,7 @@ $can_add_or_edit = ($can_edit && $object->status != BankRecord::STATUS_VALIDATED
 $can_add_lines = ($can_add_or_edit && !empty($allow_manual_lines));
 $can_delete_lines = ($can_delete && $object->status != BankRecord::STATUS_VALIDATED && (!empty($allow_manual_lines) || $num_lines > (int) $object->nb_operations));
 $show_actions_col = ($can_add_or_edit || $can_delete_lines);
-$total_cols = $show_actions_col ? 8 : 7;
+$total_cols = $show_actions_col ? 9 : 8;
 
 print '<div class="div-table-responsive-no-min">';
 
@@ -1021,6 +1024,7 @@ print '<table class="noborder centpercent">';
 // Table Header
 print '<tr class="liste_titre">';
 print '<th class="liste_titre width50 center">'.$langs->trans("LineId").'</th>';
+print '<th class="liste_titre center">'.$langs->trans("Origin").'</th>';
 print '<th class="liste_titre width100">'.$langs->trans("Date").'</th>';
 print '<th class="liste_titre width100">'.$langs->trans("ValueDate").'</th>';
 print '<th class="liste_titre">'.$langs->trans("Label").'</th>';
@@ -1037,6 +1041,7 @@ if ($can_add_lines && $action != 'editline') {
 	$default_bdate = !empty($object->dt_from) ? $object->dt_from : dol_now();
 	print '<tr class="oddeven liste_titre_create">';
 	print '<td class="center opacitymedium">&mdash;</td>';
+	print '<td class="center nowrap"><span class="badge badge-secondary font-small">'.$langs->trans("OriginBankStatement").'</span></td>';
 	print '<td class="nowrap">'.$form->selectDate($default_bdate, 'bdate', 0, 0, 0, '', 1, 0).'</td>';
 	print '<td class="nowrap">'.$form->selectDate($default_bdate, 'vdate', 0, 0, 0, '', 1, 0).'</td>';
 	print '<td><input type="text" name="label" class="centpercent" placeholder="'.$langs->trans("Label").'" required></td>';
@@ -1058,6 +1063,7 @@ if ($num_lines > 0) {
 			// Inline Edit Line Form
 			print '<tr class="oddeven highlight">';
 			print '<td class="center font-small bold">'.$line->id.'</td>';
+			print '<td class="center nowrap">'.ezcomptaGetBankLineOriginBadgeHtml($line, $langs).'</td>';
 			print '<td class="nowrap">'.$form->selectDate($line->bdate, 'bdate', 0, 0, 0, '', 1, 0).'</td>';
 			print '<td class="nowrap">'.$form->selectDate($line->vdate, 'vdate', 0, 0, 0, '', 1, 0).'</td>';
 			print '<td><input type="text" name="label" class="centpercent" value="'.dol_escape_htmltag($line->label).'" required></td>';
@@ -1079,6 +1085,7 @@ if ($num_lines > 0) {
 			$is_out_of_period = ($bdate_ymd !== '' && (($dt_from_ymd !== '' && $bdate_ymd < $dt_from_ymd) || ($dt_to_ymd !== '' && $bdate_ymd > $dt_to_ymd)));
 			print '<tr class="oddeven">';
 			print '<td class="center font-small opacitymedium">'.$line->id.'</td>';
+			print '<td class="center nowrap">'.ezcomptaGetBankLineOriginBadgeHtml($line, $langs).'</td>';
 			// Booking date
 			print '<td class="nowrap">'.dol_print_date($line->bdate, 'day');
 			if ($is_out_of_period) {
@@ -1094,10 +1101,14 @@ if ($num_lines > 0) {
 				print '<div class="opacitymedium font-small">'.dolPrintText($line->note).'</div>';
 			}
 			print '</td>';
-			// ISO Ref
+			// ISO / Bank Ref
 			print '<td class="nowrap">';
 			if (!empty($line->end_to_end_id)) {
 				print '<span class="badge badge-secondary font-small" title="EndToEndId"><span class="fas fa-fingerprint"></span> '.dol_escape_htmltag($line->end_to_end_id).'</span>';
+			} elseif (!empty($line->acct_svcr_ref)) {
+				print '<span class="badge badge-secondary font-small" title="AcctSvcrRef"><span class="fas fa-fingerprint"></span> '.dol_escape_htmltag($line->acct_svcr_ref).'</span>';
+			} elseif (!empty($line->fitid)) {
+				print '<span class="badge badge-secondary font-small" title="FITID"><span class="fas fa-fingerprint"></span> '.dol_escape_htmltag($line->fitid).'</span>';
 			} elseif (!empty($line->check_number)) {
 				print '<span class="badge badge-secondary font-small" title="Ch&egrave;que"><span class="fas fa-money-check"></span> '.dol_escape_htmltag($line->check_number).'</span>';
 			} else {
@@ -1144,7 +1155,7 @@ $total_credit_calc = isset($stats['calculated_credit']) ? $stats['calculated_cre
 $net_balance_calc = $total_credit_calc - $total_debit_calc;
 
 print '<tr class="liste_total">';
-print '<td colspan="5" class="liste_total bold">'.$langs->trans("Total").' ('.$num_lines.' op.) &mdash; ';
+print '<td colspan="6" class="liste_total bold">'.$langs->trans("Total").' ('.$num_lines.' op.) &mdash; ';
 print ($net_balance_calc >= 0 ? '<span class="color-success">+ '.price($net_balance_calc).'</span>' : '<span class="color-danger">- '.price(abs($net_balance_calc)).'</span>');
 print '</td>';
 print '<td class="liste_total right bold color-danger nowrap">- '.price($total_debit_calc).'</td>';

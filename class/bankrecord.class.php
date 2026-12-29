@@ -601,6 +601,7 @@ class BankRecord extends CommonObject
 		$sql .= "AND bdate >= '".$this->db->escape($date_start)."' ";
 		$sql .= "AND bdate <= '".$this->db->escape($date_end)."' ";
 		$sql .= "AND deleted_date IS NULL ";
+		$sql .= "AND (import_key IS NOT NULL OR fitid IS NOT NULL OR datas IS NOT NULL OR fk_bank_record_import IS NOT NULL OR date_scraped IS NOT NULL OR record_type_origin IS NOT NULL) ";
 		$sql .= "AND fk_bank_record_statement IS NULL";
 
 		$resql = $this->db->query($sql);
@@ -1265,7 +1266,7 @@ class BankRecord extends CommonObject
 					.(!empty($line->vdate) ? ' ('.$langs->transnoentities('ValueDate').': '.dol_print_date($line->vdate, 'day').')' : '');
 			}
 			$lines[] = $langs->transnoentities('Label').': '.(string) $line->label;
-			$isoRef = !empty($line->end_to_end_id) ? $line->end_to_end_id : (!empty($line->check_number) ? $line->check_number : '');
+			$isoRef = !empty($line->end_to_end_id) ? $line->end_to_end_id : (!empty($line->acct_svcr_ref) ? $line->acct_svcr_ref : (!empty($line->fitid) ? $line->fitid : (!empty($line->check_number) ? $line->check_number : '')));
 			if ($isoRef !== '') {
 				$lines[] = $langs->transnoentities('IsoRef').': '.$isoRef;
 			}
