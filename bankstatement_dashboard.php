@@ -278,7 +278,16 @@ $fiscal_title = ($fiscal_month_start > 1) ? "Exercice fiscal ".$year." (".dol_pr
 $title = $langs->trans("BankStatements")." - ".$fiscal_title;
 llxHeader('', $title, '', '', 0, 0, '', '', '', 'mod-ezcompta page-bankstatement');
 
-print load_fiche_titre($langs->trans("BankStatements").' &mdash; '.$fiscal_title, '', 'fa-file-invoice-dollar');
+$dashButtons = '';
+if ($user->hasRight('ezcompta', 'bankrecord', 'write')) {
+	$dashButtons .= '<a class="btnTitle" href="'.dol_buildpath('/ezcompta/bankstatement_import.php', 1).'?mainmenu=accountancy&fk_bank='.$account_id.'" title="'.$langs->trans("ImportOFXCamt053Title").'">';
+	$dashButtons .= '<span class="fas fa-file-import paddingright"></span>'.$langs->trans("ImportOFXCamt053Short");
+	$dashButtons .= '</a> ';
+}
+$dashButtons .= '<a class="btnTitle" href="'.dol_buildpath('/ezcompta/bankstatement_list.php', 1).'?mainmenu=accountancy" title="'.$langs->trans("BankStatements").'">';
+$dashButtons .= '<span class="fas fa-list paddingright"></span>'.$langs->trans("BankStatements");
+$dashButtons .= '</a>';
+print load_fiche_titre($langs->trans("BankStatements").' &mdash; '.$fiscal_title, $dashButtons, 'fa-file-invoice-dollar');
 
 // Navigation & Filters Form
 print '<form method="GET" action="'.$_SERVER["PHP_SELF"].'" class="marginbottomonly">';
@@ -356,13 +365,14 @@ if ($res_just) {
 	}
 }
 
-// Check imported lines in llx_bank_import (existing imports vs already linked to a new BankRecord)
+// Check imported lines in llx_bank_import (only actual bank imports, excluding manual statement lines)
 $imports_by_period = array();
 $sql_imp = "SELECT DATE_FORMAT(bdate, '%Y-%m') as ym, COUNT(rowid) as total_imp, ";
 $sql_imp .= "SUM(CASE WHEN fk_bank_record_statement IS NOT NULL THEN 1 ELSE 0 END) as linked_imp ";
 $sql_imp .= "FROM ".MAIN_DB_PREFIX."bank_import ";
 $sql_imp .= "WHERE id_account = ".((int) $account_id)." ";
 $sql_imp .= "AND deleted_date IS NULL ";
+$sql_imp .= "AND ".ezcomptaGetImportedBankLineSqlCondition()." ";
 $sql_imp .= "AND bdate >= '".$db->idate($first_dt)."' AND bdate <= '".$db->idate($last_dt)."' ";
 $sql_imp .= "GROUP BY ym";
 $res_imp = $db->query($sql_imp);

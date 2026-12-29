@@ -329,6 +329,97 @@ function ezcomptaLoadReconcilableAccounts($db)
 }
 
 /**
+ * Return SQL WHERE condition distinguishing imported bank lines (OFX, CAMT.053, CSV, external import)
+ * from lines created manually on a bank statement in llx_bank_import.
+ *
+ * @param  string $alias Optional table alias (e.g. 'bi')
+ * @return string        SQL boolean expression wrapped in parentheses
+ */
+function ezcomptaGetImportedBankLineSqlCondition($alias = '')
+{
+	$p = ($alias !== '') ? $alias.'.' : '';
+	return "(".$p."import_key IS NOT NULL OR ".$p."fitid IS NOT NULL OR ".$p."datas IS NOT NULL OR ".$p."fk_bank_record_import IS NOT NULL OR ".$p."date_scraped IS NOT NULL OR ".$p."record_type_origin IS NOT NULL)";
+}
+
+/**
+ * Determine the origin metadata of a llx_bank_import row or BankRecordLine
+ * (external bank import vs manual bank statement entry).
+ *
+ * @param  object    $line  BankRecordLine or stdClass row from llx_bank_import
+ * @param  Translate $langs Translation handler
+ * @return array{is_import:bool,code:string,label:string,title:string,css:string,icon:string}
+ */
+function ezcomptaGetBankLineOriginInfo($line, $langs)
+{
+	$importKey = isset($line->import_key) ? trim((string) $line->import_key) : '';
+	$fitid = isset($line->fitid) ? trim((string) $line->fitid) : '';
+	$datas = isset($line->datas) ? trim((string) $line->datas) : '';
+	$fkRecImp = isset($line->fk_bank_record_import) ? (int) $line->fk_bank_record_import : 0;
+	$dateScraped = isset($line->date_scraped) ? $line->date_scraped : null;
+	$recTypeOrig = isset($line->record_type_origin) ? strtoupper(trim((string) $line->record_type_origin)) : '';
+	$bankTxCode = isset($line->bank_tx_code) ? trim((string) $line->bank_tx_code) : '';
+
+	$isImport = ($importKey !== '' || $fitid !== '' || $datas !== '' || $fkRecImp > 0 || !empty($dateScraped) || $recTypeOrig !== '');
+	if (!$isImport) {
+		return array(
+			'is_import' => false,
+			'code'      => 'STATEMENT',
+			'label'     => $langs->transnoentities("OriginBankStatement"),
+			'title'     => $langs->transnoentities("OriginBankStatement"),
+			'css'       => 'badge-secondary',
+			'icon'      => 'fa-file-invoice-dollar',
+		);
+	}
+
+	if ($recTypeOrig === 'CSV') {
+		$code = 'CSV';
+		$label = $langs->transnoentities("OriginImportCsv");
+		$icon = 'fa-file-csv';
+	} elseif ($fitid !== '' || ($datas !== '' && strpos($datas, '<STMTTRN>') !== false)) {
+		$code = 'OFX';
+		$label = $langs->transnoentities("OriginImportOfx");
+		$icon = 'fa-file-import';
+	} elseif (($datas !== '' && (strpos($datas, '<Ntry') !== false || strpos($datas, '<TxDtls') !== false)) || $bankTxCode !== '') {
+		$code = 'CAMT053';
+		$label = $langs->transnoentities("OriginImportCamt053");
+		$icon = 'fa-file-code';
+	} else {
+		$code = 'IMPORT';
+		$label = $langs->transnoentities("OriginImportGeneric");
+		$icon = 'fa-file-import';
+	}
+
+	$title = $langs->transnoentities("OriginBankImport").' ('.$code.')';
+	if ($importKey !== '') {
+		$title .= ' - Lot '.$importKey;
+	}
+
+	return array(
+		'is_import' => true,
+		'code'      => $code,
+		'label'     => $label,
+		'title'     => $title,
+		'css'       => 'badge-info',
+		'icon'      => $icon,
+	);
+}
+
+/**
+ * Render an HTML origin badge distinguishing imported lines from statement-entered lines.
+ *
+ * @param  object    $line  BankRecordLine or stdClass row from llx_bank_import
+ * @param  Translate $langs Translation handler
+ * @return string           HTML badge
+ */
+function ezcomptaGetBankLineOriginBadgeHtml($line, $langs)
+{
+	$info = ezcomptaGetBankLineOriginInfo($line, $langs);
+	return '<span class="badge '.$info['css'].' font-small" title="'.dol_escape_htmltag($info['title']).'">'
+		.'<span class="fas '.$info['icon'].' paddingright"></span>'.dol_escape_htmltag($info['label'])
+		.'</span>';
+}
+
+/**
  * Render the multi-account 12-month summary matrix dashboard (reconcilable accounts x fiscal months).
  *
  * @param  DoliDB                    $db                    Database handler
@@ -386,12 +477,13 @@ function ezcomptaRenderMonthlyMatrix($db, $langs, $reconcilable_accounts, $fisca
 		}
 	}
 
-	// 3. Imported lines summary by account and month
+	// 3. Imported lines summary by account and month (excluding manual statement lines)
 	$imp_matrix = array();
 	$sql_imp = "SELECT id_account, DATE_FORMAT(bdate, '%Y-%m') as ym, COUNT(rowid) as total_imp";
 	$sql_imp .= " FROM ".MAIN_DB_PREFIX."bank_import";
 	$sql_imp .= " WHERE id_account IN (".$in_accounts.")";
 	$sql_imp .= " AND deleted_date IS NULL";
+	$sql_imp .= " AND ".ezcomptaGetImportedBankLineSqlCondition();
 	$sql_imp .= " AND bdate >= '".$db->idate($first_dt)."' AND bdate <= '".$db->idate($last_dt)."'";
 	$sql_imp .= " GROUP BY id_account, ym";
 	$res_imp = $db->query($sql_imp);
