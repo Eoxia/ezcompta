@@ -336,7 +336,7 @@ class BankRecord extends CommonObject
 		$this->db->begin();
 
 		$sql = "INSERT INTO ".MAIN_DB_PREFIX.$this->table_element." (";
-		$sql .= "ref, entity, ref_ext, fk_bank, dt_from, dt_to, opening_balance, closing_balance, total_debit, total_credit, nb_operations, status, fk_user_author, note, note_private, note_public, model_pdf, last_main_doc, import_key, date_creation";
+		$sql .= "ref, entity, ref_ext, fk_bank, dt_from, dt_to, opening_balance, closing_balance, total_debit, total_credit, nb_operations, status, fk_user_author, note_private, note_public, model_pdf, last_main_doc, import_key, date_creation";
 		$sql .= ") VALUES (";
 		$sql .= "'".$this->db->escape($this->ref)."', ";
 		$sql .= ((int) $this->entity).", ";
@@ -351,7 +351,6 @@ class BankRecord extends CommonObject
 		$sql .= ($this->nb_operations !== null && $this->nb_operations !== '' ? ((int) $this->nb_operations) : "NULL").", ";
 		$sql .= ((int) $this->status).", ";
 		$sql .= ((int) $this->fk_user_author).", ";
-		$sql .= (!empty($this->note_private) ? "'".$this->db->escape($this->note_private)."'" : "NULL").", ";
 		$sql .= (!empty($this->note_private) ? "'".$this->db->escape($this->note_private)."'" : "NULL").", ";
 		$sql .= (!empty($this->note_public) ? "'".$this->db->escape($this->note_public)."'" : "NULL").", ";
 		$sql .= (!empty($this->model_pdf) ? "'".$this->db->escape($this->model_pdf)."'" : "NULL").", ";
@@ -399,7 +398,7 @@ class BankRecord extends CommonObject
 	 */
 	public function fetch($id, $ref = null)
 	{
-		$sql = "SELECT rowid, ref, entity, ref_ext, fk_bank, dt_from, dt_to, opening_balance, closing_balance, total_debit, total_credit, nb_operations, status, fk_user_author, fk_user_modif, fk_user_valid, note, note_private, note_public, model_pdf, last_main_doc, import_key, date_creation, date_valid, tms";
+		$sql = "SELECT rowid, ref, entity, ref_ext, fk_bank, dt_from, dt_to, opening_balance, closing_balance, total_debit, total_credit, nb_operations, status, fk_user_author, fk_user_modif, fk_user_valid, note_private, note_public, model_pdf, last_main_doc, import_key, date_creation, date_valid, tms";
 		$sql .= " FROM ".MAIN_DB_PREFIX.$this->table_element;
 		if ($id > 0) {
 			$sql .= " WHERE rowid = ".((int) $id);
@@ -434,7 +433,7 @@ class BankRecord extends CommonObject
 					$this->fk_user_valid = !empty($obj->fk_user_valid) ? (int) $obj->fk_user_valid : null;
 					$this->note_private = isset($obj->note_private) ? $obj->note_private : null;
 					$this->note_public = isset($obj->note_public) ? $obj->note_public : null;
-					$this->note = !empty($this->note_private) ? $this->note_private : $obj->note;
+					$this->note = $this->note_private;
 					$this->model_pdf = isset($obj->model_pdf) ? $obj->model_pdf : null;
 					$this->last_main_doc = isset($obj->last_main_doc) ? $obj->last_main_doc : null;
 					$this->import_key = isset($obj->import_key) ? $obj->import_key : null;
@@ -483,7 +482,6 @@ class BankRecord extends CommonObject
 		$sql .= "fk_user_modif = ".((int) $this->fk_user_modif).", ";
 		$sql .= "date_valid = ".(!empty($this->date_valid) ? "'".$this->db->idate($this->date_valid)."'" : "NULL").", ";
 		$sql .= "fk_user_valid = ".(!empty($this->fk_user_valid) ? ((int) $this->fk_user_valid) : "NULL").", ";
-		$sql .= "note = ".(!empty($this->note_private) ? "'".$this->db->escape($this->note_private)."'" : "NULL").", ";
 		$sql .= "note_private = ".(!empty($this->note_private) ? "'".$this->db->escape($this->note_private)."'" : "NULL").", ";
 		$sql .= "note_public = ".(!empty($this->note_public) ? "'".$this->db->escape($this->note_public)."'" : "NULL").", ";
 		$sql .= "model_pdf = ".(!empty($this->model_pdf) ? "'".$this->db->escape($this->model_pdf)."'" : "NULL").", ";
