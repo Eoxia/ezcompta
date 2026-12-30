@@ -143,8 +143,9 @@ if ($id > 0 || !empty($ref)) {
 }
 
 // Permissions
+$is_locked = $object->isLocked();
 $permissiontoread = $user->hasRight('ezcompta', 'bankrecord', 'read');
-$permissiontoadd  = $user->hasRight('ezcompta', 'bankrecord', 'write'); // Used by the include of actions_addupdatedelete.inc.php and actions_linkedfiles.inc.php
+$permissiontoadd  = ($user->hasRight('ezcompta', 'bankrecord', 'write') && !$is_locked); // Used by the include of actions_addupdatedelete.inc.php and actions_linkedfiles.inc.php
 
 // Security check (enable the most restrictive one)
 //if ($user->socid > 0) accessforbidden();
@@ -167,9 +168,18 @@ if (empty($object->id)) {
  * Actions
  */
 
-include DOL_DOCUMENT_ROOT.'/core/actions_linkedfiles.inc.php';
-if (GETPOST('sendit', 'alpha') || ($action == 'confirm_deletefile' && $confirm == 'yes')) {
-	$object->syncLastMainDoc($upload_dir, $user);
+$isFileWriteReq = (GETPOST('sendit', 'alpha') || GETPOST('linkit', 'restricthtml') || in_array($action, array('deletefile', 'confirm_deletefile', 'renamefile'), true) || ($action == 'confirm_updateline' && GETPOST('save', 'alpha') && GETPOST('link', 'alpha')));
+if ($is_locked && $isFileWriteReq) {
+	setEventMessages($langs->trans("ErrorBankStatementLockedCannotModifyFiles"), null, 'errors');
+	header("Location: ".$_SERVER['PHP_SELF'].'?mainmenu=accountancy&id='.$object->id);
+	exit;
+}
+
+if (!$is_locked) {
+	include DOL_DOCUMENT_ROOT.'/core/actions_linkedfiles.inc.php';
+	if (GETPOST('sendit', 'alpha') || ($action == 'confirm_deletefile' && $confirm == 'yes')) {
+		$object->syncLastMainDoc($upload_dir, $user);
+	}
 }
 
 

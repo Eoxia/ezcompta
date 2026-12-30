@@ -38,12 +38,14 @@ CREATE TABLE IF NOT EXISTS llx_bank_record
   fk_user_author	integer		NULL DEFAULT NULL,
   fk_user_modif		integer		NULL DEFAULT NULL,
   fk_user_valid		integer		NULL DEFAULT NULL,
+  fk_user_lock		integer		NULL DEFAULT NULL,
   note_private		text		NULL DEFAULT NULL,
   note_public		text		NULL DEFAULT NULL,
   model_pdf			varchar(255) NULL DEFAULT NULL,
   last_main_doc		varchar(255) NULL DEFAULT NULL,
   date_creation datetime NOT NULL,
   date_valid datetime NULL,
+  date_lock datetime NULL,
   tms timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   import_key		varchar(14) NULL DEFAULT NULL
 )ENGINE=innodb;
@@ -59,6 +61,8 @@ ALTER TABLE llx_bank_record ADD COLUMN status smallint(6) NOT NULL DEFAULT 0 AFT
 ALTER TABLE llx_bank_record ADD COLUMN fk_user_author integer NULL DEFAULT NULL AFTER status;
 ALTER TABLE llx_bank_record ADD COLUMN fk_user_modif integer NULL DEFAULT NULL AFTER fk_user_author;
 ALTER TABLE llx_bank_record ADD COLUMN fk_user_valid integer NULL DEFAULT NULL AFTER fk_user_modif;
+ALTER TABLE llx_bank_record ADD COLUMN fk_user_lock integer NULL DEFAULT NULL AFTER fk_user_valid;
+ALTER TABLE llx_bank_record ADD COLUMN date_lock datetime NULL AFTER date_valid;
 ALTER TABLE llx_bank_record ADD COLUMN note_private text NULL DEFAULT NULL AFTER fk_user_valid;
 ALTER TABLE llx_bank_record ADD COLUMN note_public text NULL DEFAULT NULL AFTER note_private;
 ALTER TABLE llx_bank_record ADD COLUMN model_pdf varchar(255) NULL DEFAULT NULL AFTER note_public;

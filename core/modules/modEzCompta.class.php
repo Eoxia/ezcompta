@@ -104,7 +104,7 @@ class ModEzCompta extends DolibarrModules
             'models' => 1,
             'css' => array(),
             'js' => array(),
-            'hooks' => array(), // No hook implemented (no class/actions_ezcompta.class.php)
+            'hooks' => array('category', 'categorycard', 'elementproperties'),
             'dir' => array(),
             'workflow' => array(),
         );
@@ -138,6 +138,7 @@ class ModEzCompta extends DolibarrModules
             $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_ADDLINE', 'chaine', '1', '', 0, 'current', 0),
             $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_DELETELINE', 'chaine', '1', '', 0, 'current', 0),
             $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_AUTOLINK', 'chaine', '1', '', 0, 'current', 0),
+            $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_LOCK', 'chaine', '1', '', 0, 'current', 0),
         );
 
         // Array to add new pages in new tabs
@@ -275,6 +276,14 @@ class ModEzCompta extends DolibarrModules
         $this->rights[$r][5] = 'read';
         $r++;
 
+        $this->rights[$r][0] = $this->numero . sprintf("%02d", $r + 1);
+        $this->rights[$r][1] = 'EzComptaLockBankRecordRights';
+        $this->rights[$r][2] = 'w';
+        $this->rights[$r][3] = 0;
+        $this->rights[$r][4] = 'bankrecord';
+        $this->rights[$r][5] = 'lock';
+        $r++;
+
         // Main menu entries
         $this->menu = array();          // List of menus to add
         $r=0;
@@ -287,9 +296,9 @@ class ModEzCompta extends DolibarrModules
             'leftmenu'=>'ezcompta',
             'url'=> '/ezcompta/ezcompta_index.php',
             'langs'=>'ezcompta@ezcompta',
-            'position'=> $this->module_position + $r,
+            'position'=> 1000 + $r,
             'enabled' => 'isModEnabled("ezcompta")',
-            'perms' => '$user->hasRight("ezcompta", "read") || $user->hasRight("ezcompta", "bankrecord", "read") || $user->hasRight("ezcompta", "transfer") || $user->hasRight("ezcompta", "report", "read")',
+            'perms' => '$user->hasRight("ezcompta", "read") || $user->hasRight("ezcompta", "report", "read") || $user->hasRight("ezcompta", "transfer")',
             'target'=>'',
             'user'=>0,
             'prefix' => '<span class="fas fa-book paddingright pictofixedwidth" style="color: #681bb5;"></span> '
@@ -303,7 +312,7 @@ class ModEzCompta extends DolibarrModules
 			'leftmenu'=>'ezcompta_account',
 			'url'=> '/ezcompta/ezcompta_account_treeview.php',
 			'langs'=>'ezcompta@ezcompta',
-			'position'=> $this->module_position + $r,
+			'position'=> 1000 + $r,
 			'enabled' => 'isModEnabled("ezcompta")',
 			'perms' => '$user->hasRight("ezcompta", "read")',
 			'target'=>'',
@@ -312,61 +321,200 @@ class ModEzCompta extends DolibarrModules
 		);
 
 		$this->menu[$r++]=array(
-			'fk_menu' => 'fk_mainmenu=accountancy,fk_leftmenu=ezcompta',	    // '' if this is a top menu. For left menu, use 'fk_mainmenu=xxx' or 'fk_mainmenu=xxx,fk_leftmenu=yyy' where xxx is mainmenucode and yyy is a leftmenucode
-			'type' => 'left',			                // This is a Left menu entry
+			'fk_menu' => 'fk_mainmenu=accountancy,fk_leftmenu=ezcompta',
+			'type' => 'left',
 			'titre' => 'Rapport E/S bank',
 			'mainmenu' => 'accountancy',
 			'leftmenu' => 'ezcompta_report_in_out',
 			'url' => '/ezcompta/report_in_out.php',
-			'langs' => 'ezcompta@ezcompta',	        // Lang file to use (without .lang) by module. File must be in langs/code_CODE/ directory.
+			'langs' => 'ezcompta@ezcompta',
 			'position' => 1000 + $r,
-			'enabled' => 'isModEnabled("ezcompta")', // Define condition to show or hide menu entry. Use 'isModEnabled("ezcompta")' if entry must be visible if module is enabled. Use '$leftmenu==\'system\'' to show if leftmenu system is selected.
+			'enabled' => 'isModEnabled("ezcompta")',
 			'perms' => '$user->hasRight("ezcompta", "report", "read")',
 			'target' => '',
-			'user' => 0,				                // 0=Menu for internal users, 1=external users, 2=both
-		);
-
-		$this->menu[$r++]=array(
-			'fk_menu' => 'fk_mainmenu=accountancy,fk_leftmenu=ezcompta',	    // '' if this is a top menu. For left menu, use 'fk_mainmenu=xxx' or 'fk_mainmenu=xxx,fk_leftmenu=yyy' where xxx is mainmenucode and yyy is a leftmenucode
-			'type' => 'left',			                // This is a Left menu entry
-			'titre' => 'Tableau de bord relevés',
-			'mainmenu' => 'accountancy',
-			'leftmenu' => 'ezcompta_bank_statement_dashboard',
-			'url' => '/ezcompta/bankstatement_dashboard.php',
-			'langs' => 'ezcompta@ezcompta',	        // Lang file to use (without .lang) by module. File must be in langs/code_CODE/ directory.
-			'position' => 1000 + $r,
-			'enabled' => 'isModEnabled("ezcompta")', // Define condition to show or hide menu entry. Use 'isModEnabled("ezcompta")' if entry must be visible if module is enabled. Use '$leftmenu==\'system\'' to show if leftmenu system is selected.
-			'perms' => '$user->hasRight("ezcompta", "bankrecord", "read")',
-			'target' => '',
-			'user' => 0,				                // 0=Menu for internal users, 1=external users, 2=both
-		);
-
-		$this->menu[$r++]=array(
-			'fk_menu' => 'fk_mainmenu=accountancy,fk_leftmenu=ezcompta',	    // '' if this is a top menu. For left menu, use 'fk_mainmenu=xxx' or 'fk_mainmenu=xxx,fk_leftmenu=yyy' where xxx is mainmenucode and yyy is a leftmenucode
-			'type' => 'left',			                // This is a Left menu entry
-			'titre' => 'Liste des relevés',
-			'mainmenu' => 'accountancy',
-			'leftmenu' => 'ezcompta_bank_statement_list',
-			'url' => '/ezcompta/bankstatement_list.php',
-			'langs' => 'ezcompta@ezcompta',	        // Lang file to use (without .lang) by module. File must be in langs/code_CODE/ directory.
-			'position' => 1000 + $r,
-			'enabled' => 'isModEnabled("ezcompta")', // Define condition to show or hide menu entry. Use 'isModEnabled("ezcompta")' if entry must be visible if module is enabled. Use '$leftmenu==\'system\'' to show if leftmenu system is selected.
-			'perms' => '$user->hasRight("ezcompta", "bankrecord", "read")',
-			'target' => '',
-			'user' => 0,				                // 0=Menu for internal users, 1=external users, 2=both
+			'user' => 0,
 		);
 
 		$this->menu[$r++]=array(
 			'fk_menu' => 'fk_mainmenu=accountancy,fk_leftmenu=ezcompta',
 			'type' => 'left',
-			'titre' => 'ImportOFXCamt053Menu',
+			'titre' => 'ReconciliationControlMenu',
 			'mainmenu' => 'accountancy',
-			'leftmenu' => 'ezcompta_bank_statement_import',
-			'url' => '/ezcompta/bankstatement_import.php',
+			'leftmenu' => 'ezcompta_reconciliation_control',
+			'url' => '/ezcompta/bankstatement_control.php',
+			'langs' => 'ezcompta@ezcompta',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("ezcompta")',
+			'perms' => '$user->hasRight("ezcompta", "bankrecord", "read")',
+			'target' => '',
+			'user' => 0,
+		);
+
+		// Standard Dolibarr menu tree for Bank Statements (bold root + New / List (+ subfilters) / Import / Categories)
+		$this->menu[$r++]=array(
+			'fk_menu' => 'fk_mainmenu=accountancy',
+			'type' => 'left',
+			'titre' => 'BankStatementsMenu',
+			'mainmenu' => 'accountancy',
+			'leftmenu' => 'ezcompta_bankstatement',
+			'url' => '/ezcompta/bankstatement_dashboard.php',
+			'langs' => 'ezcompta@ezcompta',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("ezcompta")',
+			'perms' => '$user->hasRight("ezcompta", "bankrecord", "read")',
+			'target' => '',
+			'user' => 0,
+			'prefix' => '<span class="fas fa-file-invoice-dollar paddingright pictofixedwidth" style="color: #681bb5;"></span> '
+		);
+
+		$this->menu[$r++]=array(
+			'fk_menu' => 'fk_mainmenu=accountancy,fk_leftmenu=ezcompta_bankstatement',
+			'type' => 'left',
+			'titre' => 'NewBankStatementMenu',
+			'mainmenu' => 'accountancy',
+			'leftmenu' => 'ezcompta_bankstatement_new',
+			'url' => '/ezcompta/bankstatement_card.php?action=create',
 			'langs' => 'ezcompta@ezcompta',
 			'position' => 1000 + $r,
 			'enabled' => 'isModEnabled("ezcompta")',
 			'perms' => '$user->hasRight("ezcompta", "bankrecord", "write")',
+			'target' => '',
+			'user' => 0,
+		);
+
+		$this->menu[$r++]=array(
+			'fk_menu' => 'fk_mainmenu=accountancy,fk_leftmenu=ezcompta_bankstatement',
+			'type' => 'left',
+			'titre' => 'List',
+			'mainmenu' => 'accountancy',
+			'leftmenu' => 'ezcompta_bankstatement_list',
+			'url' => '/ezcompta/bankstatement_list.php',
+			'langs' => 'ezcompta@ezcompta',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("ezcompta")',
+			'perms' => '$user->hasRight("ezcompta", "bankrecord", "read")',
+			'target' => '',
+			'user' => 0,
+		);
+
+		$this->menu[$r++]=array(
+			'fk_menu' => 'fk_mainmenu=accountancy,fk_leftmenu=ezcompta_bankstatement_list',
+			'type' => 'left',
+			'titre' => 'BankStatementsDraftMenu',
+			'mainmenu' => 'accountancy',
+			'leftmenu' => 'ezcompta_bankstatement_list_draft',
+			'url' => '/ezcompta/bankstatement_list.php?search_status=0',
+			'langs' => 'ezcompta@ezcompta',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("ezcompta")',
+			'perms' => '$user->hasRight("ezcompta", "bankrecord", "read")',
+			'target' => '',
+			'user' => 0,
+		);
+
+		$this->menu[$r++]=array(
+			'fk_menu' => 'fk_mainmenu=accountancy,fk_leftmenu=ezcompta_bankstatement_list',
+			'type' => 'left',
+			'titre' => 'BankStatementsValidatedMenu',
+			'mainmenu' => 'accountancy',
+			'leftmenu' => 'ezcompta_bankstatement_list_valid',
+			'url' => '/ezcompta/bankstatement_list.php?search_status=1',
+			'langs' => 'ezcompta@ezcompta',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("ezcompta")',
+			'perms' => '$user->hasRight("ezcompta", "bankrecord", "read")',
+			'target' => '',
+			'user' => 0,
+		);
+
+		$this->menu[$r++]=array(
+			'fk_menu' => 'fk_mainmenu=accountancy,fk_leftmenu=ezcompta_bankstatement_list',
+			'type' => 'left',
+			'titre' => 'BankStatementsLockedMenu',
+			'mainmenu' => 'accountancy',
+			'leftmenu' => 'ezcompta_bankstatement_list_locked',
+			'url' => '/ezcompta/bankstatement_list.php?search_status=3',
+			'langs' => 'ezcompta@ezcompta',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("ezcompta")',
+			'perms' => '$user->hasRight("ezcompta", "bankrecord", "read")',
+			'target' => '',
+			'user' => 0,
+		);
+
+		$this->menu[$r++]=array(
+			'fk_menu' => 'fk_mainmenu=accountancy,fk_leftmenu=ezcompta_bankstatement',
+			'type' => 'left',
+			'titre' => 'Categories',
+			'mainmenu' => 'accountancy',
+			'leftmenu' => 'ezcompta_bankstatement_cat',
+			'url' => '/categories/categorie_list.php?leftmenu=cat&type=bankrecord',
+			'langs' => 'categories',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("category") && isModEnabled("ezcompta")',
+			'perms' => '$user->hasRight("categorie", "lire")',
+			'target' => '',
+			'user' => 0,
+		);
+
+		// Standard Dolibarr menu tree for Bank Imports
+		$this->menu[$r++]=array(
+			'fk_menu' => 'fk_mainmenu=accountancy',
+			'type' => 'left',
+			'titre' => 'BankImportMenu',
+			'mainmenu' => 'accountancy',
+			'leftmenu' => 'ezcompta_bankimport',
+			'url' => '/ezcompta/bankstatement_import.php?mode=list',
+			'langs' => 'ezcompta@ezcompta',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("ezcompta")',
+			'perms' => '$user->hasRight("ezcompta", "bankrecord", "read")',
+			'target' => '',
+			'user' => 0,
+			'prefix' => '<span class="fas fa-file-import paddingright pictofixedwidth" style="color: #681bb5;"></span> '
+		);
+
+		$this->menu[$r++]=array(
+			'fk_menu' => 'fk_mainmenu=accountancy,fk_leftmenu=ezcompta_bankimport',
+			'type' => 'left',
+			'titre' => 'NewBankImportLinesMenu',
+			'mainmenu' => 'accountancy',
+			'leftmenu' => 'ezcompta_bankimport_upload',
+			'url' => '/ezcompta/bankstatement_import.php?mode=upload',
+			'langs' => 'ezcompta@ezcompta',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("ezcompta")',
+			'perms' => '$user->hasRight("ezcompta", "bankrecord", "write")',
+			'target' => '',
+			'user' => 0,
+		);
+
+		$this->menu[$r++]=array(
+			'fk_menu' => 'fk_mainmenu=accountancy,fk_leftmenu=ezcompta_bankimport',
+			'type' => 'left',
+			'titre' => 'BankImportListMenu',
+			'mainmenu' => 'accountancy',
+			'leftmenu' => 'ezcompta_bankimport_list',
+			'url' => '/ezcompta/bankstatement_import.php?mode=list',
+			'langs' => 'ezcompta@ezcompta',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("ezcompta")',
+			'perms' => '$user->hasRight("ezcompta", "bankrecord", "read")',
+			'target' => '',
+			'user' => 0,
+		);
+
+		$this->menu[$r++]=array(
+			'fk_menu' => 'fk_mainmenu=accountancy,fk_leftmenu=ezcompta_bankimport',
+			'type' => 'left',
+			'titre' => 'Categories',
+			'mainmenu' => 'accountancy',
+			'leftmenu' => 'ezcompta_bankimport_cat',
+			'url' => '/categories/categorie_list.php?leftmenu=cat&type=bankimport',
+			'langs' => 'categories',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("category") && isModEnabled("ezcompta")',
+			'perms' => '$user->hasRight("categorie", "lire")',
 			'target' => '',
 			'user' => 0,
 		);
@@ -418,6 +566,7 @@ class ModEzCompta extends DolibarrModules
             array('EZCOMPTA_BANKRECORD_ADDLINE',    "Ajout d'une ligne de relevé bancaire (EzCompta)",         'Executed when a line is added to a bank statement',            43635406),
             array('EZCOMPTA_BANKRECORD_DELETELINE', "Suppression d'une ligne de relevé bancaire (EzCompta)",   'Executed when a line is deleted/detached from a statement',    43635407),
             array('EZCOMPTA_BANKRECORD_AUTOLINK',   "Rattachement des lignes importées au relevé (EzCompta)",  'Executed when imported lines are linked to a bank statement',  43635408),
+            array('EZCOMPTA_BANKRECORD_LOCK',       "Verrouillage définitif d'un relevé bancaire (EzCompta)",   'Executed when a bank statement is permanently locked',         43635409),
         );
 
         $sql = array();

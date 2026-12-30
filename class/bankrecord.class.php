@@ -91,6 +91,7 @@ class BankRecord extends CommonObject
 	const STATUS_DRAFT = 0;
 	const STATUS_VALIDATED = 1;
 	const STATUS_RECONCILED = 2;
+	const STATUS_LOCKED = 3;
 	const STATUS_CANCELED = 9;
 
 	/**
@@ -154,7 +155,7 @@ class BankRecord extends CommonObject
 	public $nb_operations;
 
 	/**
-	 * @var int Status (0=Draft/In progress, 1=Validated, 2=Reconciled, 9=Canceled)
+	 * @var int Status (0=Draft/In progress, 1=Validated, 2=Reconciled, 3=Locked, 9=Canceled)
 	 */
 	public $status;
 
@@ -172,6 +173,11 @@ class BankRecord extends CommonObject
 	 * @var int|null User validator ID
 	 */
 	public $fk_user_valid;
+
+	/**
+	 * @var int|null User locker ID
+	 */
+	public $fk_user_lock;
 
 	/**
 	 * @var string|null Legacy note field
@@ -212,6 +218,11 @@ class BankRecord extends CommonObject
 	 * @var int|null Validation date
 	 */
 	public $date_valid;
+
+	/**
+	 * @var int|null Lock date
+	 */
+	public $date_lock;
 
 	/**
 	 * @var array<BankRecordLine> Lines of statement
@@ -398,7 +409,7 @@ class BankRecord extends CommonObject
 	 */
 	public function fetch($id, $ref = null)
 	{
-		$sql = "SELECT rowid, ref, entity, ref_ext, fk_bank, dt_from, dt_to, opening_balance, closing_balance, total_debit, total_credit, nb_operations, status, fk_user_author, fk_user_modif, fk_user_valid, note_private, note_public, model_pdf, last_main_doc, import_key, date_creation, date_valid, tms";
+		$sql = "SELECT rowid, ref, entity, ref_ext, fk_bank, dt_from, dt_to, opening_balance, closing_balance, total_debit, total_credit, nb_operations, status, fk_user_author, fk_user_modif, fk_user_valid, fk_user_lock, note_private, note_public, model_pdf, last_main_doc, import_key, date_creation, date_valid, date_lock, tms";
 		$sql .= " FROM ".MAIN_DB_PREFIX.$this->table_element;
 		if ($id > 0) {
 			$sql .= " WHERE rowid = ".((int) $id);
@@ -431,6 +442,7 @@ class BankRecord extends CommonObject
 					$this->fk_user_author = (int) $obj->fk_user_author;
 					$this->fk_user_modif = !empty($obj->fk_user_modif) ? (int) $obj->fk_user_modif : null;
 					$this->fk_user_valid = !empty($obj->fk_user_valid) ? (int) $obj->fk_user_valid : null;
+					$this->fk_user_lock = !empty($obj->fk_user_lock) ? (int) $obj->fk_user_lock : null;
 					$this->note_private = isset($obj->note_private) ? $obj->note_private : null;
 					$this->note_public = isset($obj->note_public) ? $obj->note_public : null;
 					$this->note = $this->note_private;
@@ -439,6 +451,7 @@ class BankRecord extends CommonObject
 					$this->import_key = isset($obj->import_key) ? $obj->import_key : null;
 					$this->date_creation = $this->db->jdate($obj->date_creation);
 					$this->date_valid = !empty($obj->date_valid) ? $this->db->jdate($obj->date_valid) : null;
+					$this->date_lock = !empty($obj->date_lock) ? $this->db->jdate($obj->date_lock) : null;
 
 					$this->db->free($resql);
 					return 1;
@@ -461,6 +474,14 @@ class BankRecord extends CommonObject
 	 */
 	public function update(User $user, $notrigger = 0)
 	{
+		global $langs;
+
+		if ($this->isLockedInDb()) {
+			$langs->load("ezcompta@ezcompta");
+			$this->error = $langs->trans("ErrorBankStatementLocked");
+			return -1;
+		}
+
 		$this->fk_user_modif = $user->id;
 
 		if (!empty($this->note) && empty($this->note_private)) {
@@ -482,6 +503,8 @@ class BankRecord extends CommonObject
 		$sql .= "fk_user_modif = ".((int) $this->fk_user_modif).", ";
 		$sql .= "date_valid = ".(!empty($this->date_valid) ? "'".$this->db->idate($this->date_valid)."'" : "NULL").", ";
 		$sql .= "fk_user_valid = ".(!empty($this->fk_user_valid) ? ((int) $this->fk_user_valid) : "NULL").", ";
+		$sql .= "date_lock = ".(!empty($this->date_lock) ? "'".$this->db->idate($this->date_lock)."'" : "NULL").", ";
+		$sql .= "fk_user_lock = ".(!empty($this->fk_user_lock) ? ((int) $this->fk_user_lock) : "NULL").", ";
 		$sql .= "note_private = ".(!empty($this->note_private) ? "'".$this->db->escape($this->note_private)."'" : "NULL").", ";
 		$sql .= "note_public = ".(!empty($this->note_public) ? "'".$this->db->escape($this->note_public)."'" : "NULL").", ";
 		$sql .= "model_pdf = ".(!empty($this->model_pdf) ? "'".$this->db->escape($this->model_pdf)."'" : "NULL").", ";
@@ -515,6 +538,14 @@ class BankRecord extends CommonObject
 	 */
 	public function delete(User $user, $notrigger = 0)
 	{
+		global $langs;
+
+		if ((int) $this->status === self::STATUS_LOCKED || $this->isLockedInDb()) {
+			$langs->load("ezcompta@ezcompta");
+			$this->error = $langs->trans("ErrorBankStatementLockedCannotDelete");
+			return -1;
+		}
+
 		$this->db->begin();
 
 		$id = (int) $this->id;
@@ -544,6 +575,10 @@ class BankRecord extends CommonObject
 			$sql = "UPDATE ".MAIN_DB_PREFIX."bank_import SET fk_bank_record_import = NULL WHERE fk_bank_record_import = ".$id;
 			$this->db->query($sql);
 
+			// Unlink categories / tags
+			$sql = "DELETE FROM ".MAIN_DB_PREFIX."categorie_bankrecord WHERE fk_bankrecord = ".$id;
+			$this->db->query($sql);
+
 			$sql = "DELETE FROM ".MAIN_DB_PREFIX.$this->table_element." WHERE rowid = ".$id;
 			$resql = $this->db->query($sql);
 			if (!$resql) {
@@ -569,7 +604,14 @@ class BankRecord extends CommonObject
 	 */
 	public function link_line($import_id)
 	{
+		global $langs;
+
 		if (empty($this->id) || empty($import_id)) {
+			return -1;
+		}
+		if ((int) $this->status === self::STATUS_LOCKED || $this->isLockedInDb()) {
+			$langs->load("ezcompta@ezcompta");
+			$this->error = $langs->trans("ErrorBankStatementLocked");
 			return -1;
 		}
 
@@ -588,7 +630,14 @@ class BankRecord extends CommonObject
 	 */
 	public function auto_link_lines()
 	{
+		global $langs;
+
 		if (empty($this->id) || empty($this->fk_bank) || empty($this->dt_from) || empty($this->dt_to)) {
+			return -1;
+		}
+		if ((int) $this->status === self::STATUS_LOCKED || $this->isLockedInDb()) {
+			$langs->load("ezcompta@ezcompta");
+			$this->error = $langs->trans("ErrorBankStatementLocked");
 			return -1;
 		}
 
@@ -652,6 +701,17 @@ class BankRecord extends CommonObject
 		}
 
 		return $this->lines;
+	}
+
+	/**
+	 * Sets object to given categories.
+	 *
+	 * @param  int[]|int $categories Array of category IDs or single category ID
+	 * @return int                   Return integer <0 if KO, >0 if OK
+	 */
+	public function setCategories($categories)
+	{
+		return $this->setCategoriesCommon($categories, 'bankrecord');
 	}
 
 	/**
@@ -793,6 +853,116 @@ class BankRecord extends CommonObject
 	}
 
 	/**
+	 * Check whether the statement is in permanent locked status
+	 *
+	 * @return bool
+	 */
+	public function isLocked()
+	{
+		return ((int) $this->status === self::STATUS_LOCKED);
+	}
+
+	/**
+	 * Check stored DB status to prevent in-memory status bypass on locked records
+	 *
+	 * @return bool
+	 */
+	protected function isLockedInDb()
+	{
+		if (empty($this->id)) {
+			return false;
+		}
+		$sql = "SELECT status FROM ".MAIN_DB_PREFIX.$this->table_element." WHERE rowid = ".((int) $this->id);
+		$resql = $this->db->query($sql);
+		if ($resql) {
+			$obj = $this->db->fetch_object($resql);
+			$this->db->free($resql);
+			if ($obj && (int) $obj->status === self::STATUS_LOCKED) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Check if at least one certified PDF file is attached to this statement
+	 *
+	 * @return bool
+	 */
+	public function hasAttachedPdf()
+	{
+		global $conf;
+
+		if (empty($this->id) || empty($this->fk_bank) || empty($conf->bank->dir_output)) {
+			return false;
+		}
+		if (!empty($this->last_main_doc)) {
+			$candidate = $conf->bank->dir_output.'/'.$this->last_main_doc;
+			if (dol_is_file($candidate) && dol_strtolower((string) pathinfo($candidate, PATHINFO_EXTENSION)) === 'pdf') {
+				return true;
+			}
+		}
+		$dir_statement = $conf->bank->dir_output.'/'.$this->fk_bank.'/statement/'.$this->id;
+		if (dol_is_dir($dir_statement)) {
+			require_once DOL_DOCUMENT_ROOT.'/core/lib/files.lib.php';
+			$files = dol_dir_list($dir_statement, 'files', 0, '\.[pP][dD][fF]$');
+			if (!empty($files)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Verify statement line count, zero balance gap, and continuity with adjacent statements
+	 *
+	 * @return int Return integer <0 if KO (sets $this->error), >0 if OK
+	 */
+	public function checkValidationCoherence()
+	{
+		global $langs;
+
+		$langs->load("ezcompta@ezcompta");
+		$this->fetch_lines();
+		$nb_lines = count($this->lines);
+
+		if ($this->nb_operations !== null && $this->nb_operations > 0 && $nb_lines != $this->nb_operations) {
+			$this->error = $langs->trans("ErrorLinesCountMismatchWithNbOperations", $nb_lines, $this->nb_operations);
+			return -1;
+		}
+
+		if ($this->opening_balance === null || $this->closing_balance === null) {
+			$this->error = $langs->trans("ErrorBalancesRequiredToValidate");
+			return -1;
+		}
+
+		$stats = $this->getCalculatedStats();
+		$gap = isset($stats['gap']) ? (float) $stats['gap'] : 0.0;
+		if (abs($gap) >= 0.001) {
+			$this->error = $langs->trans("ErrorBalanceGapMustBeZero", price($gap));
+			return -1;
+		}
+
+		$prev = $this->fetchPreviousStatement();
+		if ($prev !== null && $prev->closing_balance !== null && $this->opening_balance !== null) {
+			if (abs((float) $this->opening_balance - (float) $prev->closing_balance) >= 0.001) {
+				$this->error = $langs->trans("ErrorOpeningBalanceMismatchPrev", price($this->opening_balance), price($prev->closing_balance), $prev->ref);
+				return -1;
+			}
+		}
+
+		$next = $this->fetchNextStatement();
+		if ($next !== null && $next->opening_balance !== null && $this->closing_balance !== null) {
+			if (abs((float) $this->closing_balance - (float) $next->opening_balance) >= 0.001) {
+				$this->error = $langs->trans("ErrorClosingBalanceMismatchNext", price($this->closing_balance), price($next->opening_balance), $next->ref);
+				return -1;
+			}
+		}
+
+		return 1;
+	}
+
+	/**
 	 * Sync $this->last_main_doc with PDF files stored in $upload_dir
 	 *
 	 * @param  string $upload_dir Directory path for statement documents
@@ -802,6 +972,9 @@ class BankRecord extends CommonObject
 	public function syncLastMainDoc($upload_dir, User $user)
 	{
 		if (empty($this->id) || empty($upload_dir)) {
+			return;
+		}
+		if ((int) $this->status === self::STATUS_LOCKED || $this->isLockedInDb()) {
 			return;
 		}
 		$pdf_files = is_dir($upload_dir) ? glob($upload_dir.'/*.pdf') : array();
@@ -822,7 +995,9 @@ class BankRecord extends CommonObject
 	{
 		global $langs;
 
-		if ($this->status == self::STATUS_RECONCILED) {
+		if ($this->status == self::STATUS_LOCKED) {
+			return '<span class="badge badge-status6 badge-status"><span class="fas fa-lock paddingright"></span>'.$langs->trans("Locked").'</span>';
+		} elseif ($this->status == self::STATUS_RECONCILED) {
 			return '<span class="badge badge-status6 badge-status">'.$langs->trans("Reconciled").'</span>';
 		} elseif ($this->status == self::STATUS_VALIDATED) {
 			return '<span class="badge badge-status4 badge-status">'.$langs->trans("Validated").'</span>';
@@ -844,28 +1019,14 @@ class BankRecord extends CommonObject
 	{
 		global $langs;
 
-		$this->fetch_lines();
-		$nb_lines = count($this->lines);
-
-		if ($this->nb_operations !== null && $this->nb_operations > 0 && $nb_lines != $this->nb_operations) {
-			$this->error = $langs->trans("ErrorLinesCountMismatchWithNbOperations", $nb_lines, $this->nb_operations);
+		if ((int) $this->status === self::STATUS_LOCKED || $this->isLockedInDb()) {
+			$langs->load("ezcompta@ezcompta");
+			$this->error = $langs->trans("ErrorBankStatementLocked");
 			return -1;
 		}
 
-		$prev = $this->fetchPreviousStatement();
-		if ($prev !== null && $prev->closing_balance !== null && $this->opening_balance !== null) {
-			if (abs((float) $this->opening_balance - (float) $prev->closing_balance) >= 0.001) {
-				$this->error = $langs->trans("ErrorOpeningBalanceMismatchPrev", price($this->opening_balance), price($prev->closing_balance), $prev->ref);
-				return -1;
-			}
-		}
-
-		$next = $this->fetchNextStatement();
-		if ($next !== null && $next->opening_balance !== null && $this->closing_balance !== null) {
-			if (abs((float) $this->closing_balance - (float) $next->opening_balance) >= 0.001) {
-				$this->error = $langs->trans("ErrorClosingBalanceMismatchNext", price($this->closing_balance), price($next->opening_balance), $next->ref);
-				return -1;
-			}
+		if ($this->checkValidationCoherence() < 0) {
+			return -1;
 		}
 
 		$this->status = self::STATUS_VALIDATED;
@@ -883,6 +1044,59 @@ class BankRecord extends CommonObject
 	}
 
 	/**
+	 * Permanently lock bank record (sanctuarized, cannot be reopened, edited or deleted)
+	 *
+	 * @param  User $user      User that locks
+	 * @param  int  $notrigger 0=launch triggers, 1=disable
+	 * @return int             Return integer <0 if KO, >0 if OK
+	 */
+	public function lock(User $user, $notrigger = 0)
+	{
+		global $langs;
+
+		$langs->load("ezcompta@ezcompta");
+
+		if ((int) $this->status === self::STATUS_LOCKED || $this->isLockedInDb()) {
+			$this->error = $langs->trans("ErrorBankStatementAlreadyLocked");
+			return -1;
+		}
+
+		if (!in_array((int) $this->status, array(self::STATUS_VALIDATED, self::STATUS_RECONCILED), true)) {
+			$this->error = $langs->trans("ErrorBankStatementMustBeValidatedToLock");
+			return -1;
+		}
+
+		if ($this->checkValidationCoherence() < 0) {
+			return -1;
+		}
+
+		// Require M-1 statement on the same bank account to be locked (except for the very first statement)
+		$prev = $this->fetchPreviousStatement();
+		if ($prev !== null && (int) $prev->status !== self::STATUS_LOCKED) {
+			$this->error = $langs->trans("ErrorPreviousStatementMustBeLocked", $prev->ref);
+			return -1;
+		}
+
+		if (!$this->hasAttachedPdf()) {
+			$this->error = $langs->trans("ErrorPdfRequiredToLockStatement");
+			return -1;
+		}
+
+		$this->status = self::STATUS_LOCKED;
+		$this->date_lock = dol_now();
+		$this->fk_user_lock = (int) $user->id;
+		$res = $this->update($user, 1);
+		if ($res > 0 && !$notrigger) {
+			$this->prepareActionMessage('EZCOMPTA_BANKRECORD_LOCK');
+			$trigres = $this->call_trigger('EZCOMPTA_BANKRECORD_LOCK', $user);
+			if ($trigres < 0) {
+				return -1;
+			}
+		}
+		return $res;
+	}
+
+	/**
 	 * Re-open bank record to draft status
 	 *
 	 * @param  User $user      User that re-opens
@@ -891,6 +1105,14 @@ class BankRecord extends CommonObject
 	 */
 	public function reopen(User $user, $notrigger = 0)
 	{
+		global $langs;
+
+		if ((int) $this->status === self::STATUS_LOCKED || $this->isLockedInDb()) {
+			$langs->load("ezcompta@ezcompta");
+			$this->error = $langs->trans("ErrorBankStatementLockedCannotReopen");
+			return -1;
+		}
+
 		$this->status = self::STATUS_DRAFT;
 		$this->date_valid = null;
 		$this->fk_user_valid = null;
@@ -913,7 +1135,7 @@ class BankRecord extends CommonObject
 	 */
 	public function info($id)
 	{
-		$sql = "SELECT rowid, date_creation as datec, tms as datem, date_valid as datev, fk_user_author, fk_user_modif, fk_user_valid";
+		$sql = "SELECT rowid, date_creation as datec, tms as datem, date_valid as datev, date_lock as datel, fk_user_author, fk_user_modif, fk_user_valid, fk_user_lock";
 		$sql .= " FROM ".MAIN_DB_PREFIX.$this->table_element;
 		$sql .= " WHERE rowid = ".((int) $id);
 
@@ -926,9 +1148,11 @@ class BankRecord extends CommonObject
 					$this->user_creation_id = !empty($obj->fk_user_author) ? (int) $obj->fk_user_author : null;
 					$this->user_modification_id = !empty($obj->fk_user_modif) ? (int) $obj->fk_user_modif : null;
 					$this->user_validation_id = !empty($obj->fk_user_valid) ? (int) $obj->fk_user_valid : null;
+					$this->fk_user_lock = !empty($obj->fk_user_lock) ? (int) $obj->fk_user_lock : null;
 					$this->date_creation = $this->db->jdate($obj->datec);
 					$this->date_modification = empty($obj->datem) ? '' : $this->db->jdate($obj->datem);
 					$this->date_validation = empty($obj->datev) ? '' : $this->db->jdate($obj->datev);
+					$this->date_lock = empty($obj->datel) ? null : $this->db->jdate($obj->datel);
 				}
 			}
 			$this->db->free($result);
@@ -1038,9 +1262,14 @@ class BankRecord extends CommonObject
 		$import_key = null,
 		$notrigger = 0
 	) {
-		global $user;
+		global $user, $langs;
 
 		if (empty($this->id)) {
+			return -1;
+		}
+		if ((int) $this->status === self::STATUS_LOCKED || $this->isLockedInDb()) {
+			$langs->load("ezcompta@ezcompta");
+			$this->error = $langs->trans("ErrorBankStatementLocked");
 			return -1;
 		}
 
@@ -1138,7 +1367,13 @@ class BankRecord extends CommonObject
 		$fk_bank = null,
 		$status = 0
 	) {
-		global $user;
+		global $user, $langs;
+
+		if ((int) $this->status === self::STATUS_LOCKED || $this->isLockedInDb()) {
+			$langs->load("ezcompta@ezcompta");
+			$this->error = $langs->trans("ErrorBankStatementLocked");
+			return -1;
+		}
 
 		$line = new BankRecordLine($this->db);
 		if ($line->fetch($rowid) <= 0) {
@@ -1189,6 +1424,14 @@ class BankRecord extends CommonObject
 	 */
 	public function deleteline(User $user, $line_id, $notrigger = 0)
 	{
+		global $langs;
+
+		if ((int) $this->status === self::STATUS_LOCKED || $this->isLockedInDb()) {
+			$langs->load("ezcompta@ezcompta");
+			$this->error = $langs->trans("ErrorBankStatementLocked");
+			return -1;
+		}
+
 		$line = new BankRecordLine($this->db);
 		if ($line->fetch($line_id) > 0) {
 			if ($line->fk_bank_record_statement == $this->id || $line->fk_bank_record_import == $this->id) {
@@ -1239,6 +1482,7 @@ class BankRecord extends CommonObject
 			'EZCOMPTA_BANKRECORD_CREATE'     => 'BankRecordCreatedInDolibarr',
 			'EZCOMPTA_BANKRECORD_MODIFY'     => 'BankRecordModifiedInDolibarr',
 			'EZCOMPTA_BANKRECORD_VALIDATE'   => 'BankRecordValidatedInDolibarr',
+			'EZCOMPTA_BANKRECORD_LOCK'       => 'BankRecordLockedInDolibarr',
 			'EZCOMPTA_BANKRECORD_REOPEN'     => 'BankRecordReopenedInDolibarr',
 			'EZCOMPTA_BANKRECORD_DELETE'     => 'BankRecordDeletedInDolibarr',
 			'EZCOMPTA_BANKRECORD_ADDLINE'    => 'BankRecordAddLineInDolibarr',
