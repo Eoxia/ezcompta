@@ -291,7 +291,7 @@ class ModEzCompta extends DolibarrModules
         $this->menu[$r++]=array(
             'fk_menu'=>'fk_mainmenu=accountancy',
             'type'=>'left',
-            'titre'=> $langs->trans('EzCompta'),
+            'titre'=> (string) $langs->trans('EzCompta'),
             'mainmenu'=>'accountancy',
             'leftmenu'=>'ezcompta',
             'url'=> '/ezcompta/ezcompta_index.php',
@@ -307,7 +307,7 @@ class ModEzCompta extends DolibarrModules
 		$this->menu[$r++]=array(
 			'fk_menu'=>'fk_mainmenu=accountancy,fk_leftmenu=ezcompta',
 			'type'=>'left',
-			'titre'=> $langs->trans('EzCompta'),
+			'titre'=> (string) $langs->trans('EzCompta'),
 			'mainmenu'=>'accountancy',
 			'leftmenu'=>'ezcompta_account',
 			'url'=> '/ezcompta/ezcompta_account_treeview.php',

@@ -154,7 +154,7 @@ $arrayfields = array(
 	't.nb_operations'   => array('label' => $langs->trans("NbOfOperations"), 'checked' => '1', 'position' => 90),
 	'gap'               => array('label' => $langs->trans("BalanceGap"), 'checked' => '1', 'position' => 100),
 	'pdf'               => array('label' => $langs->trans("CertifiedPDF"), 'checked' => '1', 'position' => 110),
-	'categories'        => array('label' => $langs->trans("Categories"), 'checked' => '1', 'enabled' => isModEnabled('category'), 'position' => 115),
+	'categories'        => array('label' => $langs->trans("Categories"), 'checked' => '1', 'enabled' => isModEnabled('category') ? '1' : '0', 'position' => 115),
 	't.status'          => array('label' => $langs->trans("Status"), 'checked' => '1', 'position' => 120),
 );
 $arrayfields = dol_sort_array($arrayfields, 'position');

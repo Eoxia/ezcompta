@@ -245,7 +245,7 @@ if ($action == 'add' && $can_edit) {
 		$res = $object->create($user);
 		if ($res > 0) {
 			if (isModEnabled('category')) {
-				$categories = GETPOST('categories', 'array:int');
+				$categories = array_map('intval', GETPOST('categories', 'array:int'));
 				$object->setCategories($categories);
 			}
 			if (!empty($object->nb_operations) && $object->nb_operations > 0) {
@@ -330,7 +330,7 @@ if ($action == 'confirm_lock' && $confirm == 'yes' && $can_lock) {
 
 // Action: Update tags/categories (remains unlocked for classification)
 if ($action == 'update_tags' && $can_edit && isModEnabled('category')) {
-	$categories = GETPOST('categories', 'array:int');
+	$categories = array_map('intval', GETPOST('categories', 'array:int'));
 	$resTag = $object->setCategories($categories);
 	if ($resTag >= 0) {
 		setEventMessages($langs->trans("RecordSaved"), null, 'mesgs');
@@ -388,7 +388,7 @@ if ($action == 'update_header' && $can_edit && $object->status == BankRecord::ST
 	$res = $object->update($user);
 	if ($res > 0) {
 		if (isModEnabled('category')) {
-			$categories = GETPOST('categories', 'array:int');
+			$categories = array_map('intval', GETPOST('categories', 'array:int'));
 			$object->setCategories($categories);
 		}
 		setEventMessages($langs->trans("RecordSaved"), null, 'mesgs');

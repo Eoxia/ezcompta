@@ -95,7 +95,7 @@ $contextpage = GETPOST('contextpage', 'aZ') ? GETPOST('contextpage', 'aZ') : 'ez
 $fk_bank = GETPOSTINT('fk_bank');
 $import_token = GETPOST('import_token', 'aZ09');
 $lineid = GETPOSTINT('lineid');
-$importCategories = isModEnabled('category') ? GETPOST('categories', 'array:int') : array();
+$importCategories = isModEnabled('category') ? array_map('intval', GETPOST('categories', 'array:int')) : array();
 
 $search_rowid = GETPOST('search_rowid', 'alpha');
 $search_source = GETPOST('search_source', 'aZ09');
@@ -118,7 +118,7 @@ $search_stmt_ref = GETPOST('search_stmt_ref', 'alpha');
 $search_category_array = array();
 $searchCategoryBankimportOperator = 0;
 if (isModEnabled('category')) {
-	$search_category_array = GETPOST('search_category_bankimport_list', 'array:int');
+	$search_category_array = array_map('intval', GETPOST('search_category_bankimport_list', 'array:int'));
 	if (empty($search_category_array) && GETPOSTINT('search_category_bankimport') > 0) {
 		$search_category_array = array(GETPOSTINT('search_category_bankimport'));
 	}
@@ -163,7 +163,7 @@ $arrayfields = array(
 	'bi.amount_debit'             => array('label' => $langs->trans("Debit"), 'checked' => '1', 'position' => 80),
 	'bi.amount_credit'            => array('label' => $langs->trans("Credit"), 'checked' => '1', 'position' => 90),
 	'bi.import_key'               => array('label' => $langs->trans("ImportBatchKey"), 'checked' => '0', 'position' => 95),
-	'categories'                  => array('label' => $langs->trans("Categories"), 'checked' => '1', 'enabled' => isModEnabled('category'), 'position' => 97),
+	'categories'                  => array('label' => $langs->trans("Categories"), 'checked' => '1', 'enabled' => isModEnabled('category') ? '1' : '0', 'position' => 97),
 	'bi.fk_bank_record_statement' => array('label' => $langs->trans("BankStatement"), 'checked' => '1', 'position' => 100),
 );
 $arrayfields = dol_sort_array($arrayfields, 'position');
@@ -228,7 +228,7 @@ if (GETPOST('button_removefilter_x', 'alpha') || GETPOST('button_removefilter.x'
 if ($action == 'updatetags' && $can_write && isModEnabled('category') && $lineid > 0) {
 	$lineObj = new BankRecordLine($db);
 	if ($lineObj->fetch($lineid) > 0) {
-		$lineCats = GETPOST('line_categories', 'array:int');
+		$lineCats = array_map('intval', GETPOST('line_categories', 'array:int'));
 		$resTag = $lineObj->setCategories($lineCats);
 		if ($resTag >= 0) {
 			setEventMessages($langs->trans("RecordSaved"), null, 'mesgs');
@@ -246,7 +246,7 @@ if ($action == 'affecttag' && $confirm == 'yes' && $can_write && isModEnabled('c
 	$arrayofselected = array_filter($arrayofselected, function ($v) {
 		return $v > 0;
 	});
-	$contcats = GETPOST('contcats_bankimport', 'array:int');
+	$contcats = array_map('intval', GETPOST('contcats_bankimport', 'array:int'));
 	if (empty($arrayofselected)) {
 		setEventMessages($langs->trans("NoRecordSelected"), null, 'warnings');
 	} else {
@@ -288,7 +288,7 @@ if ($action == 'addline' && $can_write) {
 	$addRef = trim(GETPOST('add_ref', 'alphanohtml'));
 	$addDebitStr = trim(GETPOST('add_debit', 'alpha'));
 	$addCreditStr = trim(GETPOST('add_credit', 'alpha'));
-	$addCategories = isModEnabled('category') ? GETPOST('add_categories', 'array:int') : array();
+	$addCategories = isModEnabled('category') ? array_map('intval', GETPOST('add_categories', 'array:int')) : array();
 
 	$debVal = ($addDebitStr !== '') ? abs((float) price2num($addDebitStr)) : 0.0;
 	$crdVal = ($addCreditStr !== '') ? abs((float) price2num($addCreditStr)) : 0.0;

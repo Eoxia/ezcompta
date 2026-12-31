@@ -683,7 +683,7 @@ function ezcomptaSignedImportAmount($obj)
 	if ($crd > 0 || $deb > 0) {
 		return (float) ($crd - $deb);
 	}
-	return isset($obj->original_amount) && $obj->original_amount !== null ? (float) $obj->original_amount : 0.0;
+	return isset($obj->original_amount) ? (float) $obj->original_amount : 0.0;
 }
 
 /**
@@ -838,21 +838,21 @@ function ezcomptaFormatPieceHoverTooltip(array $info, Translate $langs)
 		}
 		$lines[] = '<b>'.$langs->trans("DatePayment").':</b> '.$payStr;
 	}
-	if (isset($info['total_ttc']) && $info['total_ttc'] !== null) {
+	if (isset($info['total_ttc'])) {
 		$amtStr = '';
-		if (isset($info['total_ht']) && $info['total_ht'] !== null) {
+		if (isset($info['total_ht'])) {
 			$amtStr .= 'HT: '.price((float) $info['total_ht'], 0, $langs, 1, -1, 2).' | ';
 		}
-		if (isset($info['total_tva']) && $info['total_tva'] !== null && abs((float) $info['total_tva']) >= 0.001) {
+		if (isset($info['total_tva']) && abs((float) $info['total_tva']) >= 0.001) {
 			$amtStr .= 'TVA: '.price((float) $info['total_tva'], 0, $langs, 1, -1, 2).' | ';
 		}
 		$amtStr .= '<b>TTC: '.price((float) $info['total_ttc'], 0, $langs, 1, -1, 2).'</b>';
 		$lines[] = '<b>'.$langs->trans("Amount").':</b> '.$amtStr;
 	}
-	if (isset($info['payment_line_amount']) && $info['payment_line_amount'] !== null) {
+	if (isset($info['payment_line_amount'])) {
 		$lines[] = '<b>'.$langs->trans("ThisPaymentAmount").':</b> '.price((float) $info['payment_line_amount'], 0, $langs, 1, -1, 2);
 	}
-	if (isset($info['total_paid']) && $info['total_paid'] !== null && isset($info['remain_to_pay']) && $info['remain_to_pay'] !== null) {
+	if (isset($info['total_paid']) && isset($info['remain_to_pay'])) {
 		$lines[] = '<b>'.$langs->trans("AlreadyPaid").':</b> '.price((float) $info['total_paid'], 0, $langs, 1, -1, 2).' | <b>'.$langs->trans("RemainderToPay").':</b> '.price((float) $info['remain_to_pay'], 0, $langs, 1, -1, 2);
 	}
 	if (!empty($info['note_public'])) {
