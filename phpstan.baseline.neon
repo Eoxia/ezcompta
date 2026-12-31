@@ -697,7 +697,7 @@ parameters:
 			path: core/modules/ezcompta/mod_bankstatement_advanced.php
 
 		-
-			message: '#^Property DolibarrModules\:\:\$menu \(1\|array\<array\{commentgroup\?\: string, mainmenu\: string, leftmenu\: string, langs\: string, enabled\: int\|string, target\: string, titre\: string, user\: int, \.\.\.\}\>\) does not accept non\-empty\-array\<array\{commentgroup\?\: string, mainmenu\: string, leftmenu\: string, langs\: string, enabled\: int\|string, target\: string, titre\: string, user\: int, \.\.\.\}\|array\{fk_menu\: ''fk_mainmenu…'', type\: ''left'', titre\: mixed, mainmenu\: ''accountancy'', leftmenu\: ''ezcompta'', url\: ''/ezcompta/ezcompta…'', langs\: ''ezcompta@ezcompta'', position\: 1000, \.\.\.\}\>\.$#'
+			message: '#^Property DolibarrModules\:\:\$menu \(1\|array\<array\{commentgroup\?\: string, mainmenu\: string, leftmenu\: string, langs\: string, enabled\: int\|string, target\: string, titre\: string, user\: int, \.\.\.\}\>\) does not accept non\-empty\-array\<array\{commentgroup\?\: string, mainmenu\: string, leftmenu\: string, langs\: string, enabled\: int\|string, target\: string, titre\: string, user\: int, \.\.\.\}\|array\{fk_menu\: ''fk_mainmenu…'', type\: ''left'', titre\: (?:mixed|string), mainmenu\: ''accountancy'', leftmenu\: ''ezcompta'', url\: ''/ezcompta/ezcompta…'', langs\: ''ezcompta@ezcompta'', position\: (?:1000|1001), \.\.\.\}\>\.$#'
 			identifier: assign.propertyType
 			count: 1
 			path: core/modules/modEzCompta.class.php
