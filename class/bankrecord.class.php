@@ -1342,6 +1342,7 @@ class BankRecord extends CommonObject
 	 * @param  int|null    $fk_soc                  Thirdparty ID
 	 * @param  int|null    $fk_bank                 Linked llx_bank entry
 	 * @param  int         $status                  Status
+	 * @param  int         $notrigger               0=launch triggers, 1=disable
 	 * @return int                                  >0 if OK, <0 if KO
 	 */
 	public function updateline(
@@ -1365,7 +1366,8 @@ class BankRecord extends CommonObject
 		$proprietary_code = null,
 		$fk_soc = null,
 		$fk_bank = null,
-		$status = 0
+		$status = 0,
+		$notrigger = 0
 	) {
 		global $user, $langs;
 
@@ -1379,6 +1381,8 @@ class BankRecord extends CommonObject
 		if ($line->fetch($rowid) <= 0) {
 			return -1;
 		}
+
+		$lineBefore = clone $line;
 
 		$line->bdate = $bdate;
 		$line->vdate = !empty($vdate) ? $vdate : $bdate;
@@ -1406,6 +1410,13 @@ class BankRecord extends CommonObject
 		$res = $line->update($user);
 		if ($res > 0) {
 			$this->fetch_lines();
+			if (!$notrigger) {
+				$this->prepareActionMessage('EZCOMPTA_BANKRECORD_MODIFYLINE', $line, '', $lineBefore);
+				$trigres = $this->call_trigger('EZCOMPTA_BANKRECORD_MODIFYLINE', $user);
+				if ($trigres < 0) {
+					return -1;
+				}
+			}
 			return $res;
 		} else {
 			$this->error = $line->error;
@@ -1467,16 +1478,17 @@ class BankRecord extends CommonObject
 	 * Populate actiontypecode, actionmsg2 (short label) and actionmsg (detailed content)
 	 * before invoking call_trigger() so ActionComm entries always contain complete statement/line details.
 	 *
-	 * @param  string              $action Trigger code
-	 * @param  BankRecordLine|null $line   Optional line object for ADDLINE / DELETELINE
-	 * @param  string              $extra  Optional extra note line
+	 * @param  string              $action     Trigger code
+	 * @param  BankRecordLine|null $line       Optional line object for ADDLINE / MODIFYLINE / DELETELINE
+	 * @param  string              $extra      Optional extra note line
+	 * @param  BankRecordLine|null $lineBefore Optional pre-update line snapshot for Before / After diff
 	 * @return void
 	 */
-	public function prepareActionMessage($action, $line = null, $extra = '')
+	public function prepareActionMessage($action, $line = null, $extra = '', $lineBefore = null)
 	{
 		global $langs;
 
-		$langs->loadLangs(array('agenda', 'banks', 'bills', 'compta', 'ezcompta@ezcompta', 'other'));
+		$langs->loadLangs(array('agenda', 'banks', 'bills', 'companies', 'compta', 'ezcompta@ezcompta', 'other'));
 
 		$labelKeys = array(
 			'EZCOMPTA_BANKRECORD_CREATE'     => 'BankRecordCreatedInDolibarr',
@@ -1486,6 +1498,7 @@ class BankRecord extends CommonObject
 			'EZCOMPTA_BANKRECORD_REOPEN'     => 'BankRecordReopenedInDolibarr',
 			'EZCOMPTA_BANKRECORD_DELETE'     => 'BankRecordDeletedInDolibarr',
 			'EZCOMPTA_BANKRECORD_ADDLINE'    => 'BankRecordAddLineInDolibarr',
+			'EZCOMPTA_BANKRECORD_MODIFYLINE' => 'BankRecordModifyLineInDolibarr',
 			'EZCOMPTA_BANKRECORD_DELETELINE' => 'BankRecordDeleteLineInDolibarr',
 			'EZCOMPTA_BANKRECORD_AUTOLINK'   => 'BankRecordAutoLinkInDolibarr',
 		);
@@ -1505,17 +1518,29 @@ class BankRecord extends CommonObject
 
 		if ($line !== null) {
 			$lines[] = $langs->transnoentities('LineId').': #'.((int) $line->id);
-			if (!empty($line->bdate)) {
-				$lines[] = $langs->transnoentities('Date').': '.dol_print_date($line->bdate, 'day')
-					.(!empty($line->vdate) ? ' ('.$langs->transnoentities('ValueDate').': '.dol_print_date($line->vdate, 'day').')' : '');
+			if ($lineBefore !== null) {
+				$diffLines = $this->formatLineChangesForAction($lineBefore, $line, $langs);
+				if (!empty($diffLines)) {
+					$lines[] = $langs->transnoentities('LineChangesBeforeAfter');
+					foreach ($diffLines as $diffLine) {
+						$lines[] = $diffLine;
+					}
+				} else {
+					$lines[] = $langs->transnoentities('NoLineFieldModified');
+				}
+			} else {
+				if (!empty($line->bdate)) {
+					$lines[] = $langs->transnoentities('Date').': '.dol_print_date($line->bdate, 'day')
+						.(!empty($line->vdate) ? ' ('.$langs->transnoentities('ValueDate').': '.dol_print_date($line->vdate, 'day').')' : '');
+				}
+				$lines[] = $langs->transnoentities('Label').': '.(string) $line->label;
+				$isoRef = !empty($line->end_to_end_id) ? $line->end_to_end_id : (!empty($line->acct_svcr_ref) ? $line->acct_svcr_ref : (!empty($line->fitid) ? $line->fitid : (!empty($line->check_number) ? $line->check_number : '')));
+				if ($isoRef !== '') {
+					$lines[] = $langs->transnoentities('IsoRef').': '.$isoRef;
+				}
+				$amt = (float) $line->amount;
+				$lines[] = ($amt < 0 ? $langs->transnoentities('Debit').': -'.price(abs($amt)) : $langs->transnoentities('Credit').': +'.price($amt));
 			}
-			$lines[] = $langs->transnoentities('Label').': '.(string) $line->label;
-			$isoRef = !empty($line->end_to_end_id) ? $line->end_to_end_id : (!empty($line->acct_svcr_ref) ? $line->acct_svcr_ref : (!empty($line->fitid) ? $line->fitid : (!empty($line->check_number) ? $line->check_number : '')));
-			if ($isoRef !== '') {
-				$lines[] = $langs->transnoentities('IsoRef').': '.$isoRef;
-			}
-			$amt = (float) $line->amount;
-			$lines[] = ($amt < 0 ? $langs->transnoentities('Debit').': -'.price(abs($amt)) : $langs->transnoentities('Credit').': +'.price($amt));
 		} else {
 			if ($this->opening_balance !== null) {
 				$lines[] = $langs->transnoentities('InitialBalance').': '.price($this->opening_balance);
@@ -1540,5 +1565,94 @@ class BankRecord extends CommonObject
 		$this->actiontypecode = 'AC_OTH_AUTO';
 		$this->actionmsg2 = $title;
 		$this->actionmsg = implode("\n", $lines);
+	}
+
+	/**
+	 * Build plain-text Before / After diff lines comparing two snapshots of a BankRecordLine
+	 *
+	 * @param  BankRecordLine $lineBefore Snapshot before modification
+	 * @param  BankRecordLine $lineAfter  Line state after modification
+	 * @param  Translate      $langs      Translation handler
+	 * @return array<int,string>          Plain-text bullet lines describing changed fields
+	 */
+	protected function formatLineChangesForAction(BankRecordLine $lineBefore, BankRecordLine $lineAfter, Translate $langs)
+	{
+		$diffs = array();
+		$beforePrefix = $langs->transnoentities('Before');
+		$afterPrefix = $langs->transnoentities('After');
+
+		$bdateBeforeKey = !empty($lineBefore->bdate) ? dol_print_date((int) $lineBefore->bdate, '%Y-%m-%d') : '';
+		$bdateAfterKey = !empty($lineAfter->bdate) ? dol_print_date((int) $lineAfter->bdate, '%Y-%m-%d') : '';
+		if ($bdateBeforeKey !== $bdateAfterKey) {
+			$diffs[] = '- '.$langs->transnoentities('Date').': '.$beforePrefix.': '.(!empty($lineBefore->bdate) ? dol_print_date((int) $lineBefore->bdate, 'day') : '-')
+				.' -> '.$afterPrefix.': '.(!empty($lineAfter->bdate) ? dol_print_date((int) $lineAfter->bdate, 'day') : '-');
+		}
+
+		$vdateBeforeKey = !empty($lineBefore->vdate) ? dol_print_date((int) $lineBefore->vdate, '%Y-%m-%d') : '';
+		$vdateAfterKey = !empty($lineAfter->vdate) ? dol_print_date((int) $lineAfter->vdate, '%Y-%m-%d') : '';
+		if ($vdateBeforeKey !== $vdateAfterKey) {
+			$diffs[] = '- '.$langs->transnoentities('ValueDate').': '.$beforePrefix.': '.(!empty($lineBefore->vdate) ? dol_print_date((int) $lineBefore->vdate, 'day') : '-')
+				.' -> '.$afterPrefix.': '.(!empty($lineAfter->vdate) ? dol_print_date((int) $lineAfter->vdate, 'day') : '-');
+		}
+
+		$amtBefore = (float) $lineBefore->amount;
+		$amtAfter = (float) $lineAfter->amount;
+		if (abs($amtBefore - $amtAfter) >= 0.0001) {
+			$fmtBefore = ($amtBefore < 0 ? $langs->transnoentities('Debit').' -'.price(abs($amtBefore)) : $langs->transnoentities('Credit').' +'.price($amtBefore));
+			$fmtAfter = ($amtAfter < 0 ? $langs->transnoentities('Debit').' -'.price(abs($amtAfter)) : $langs->transnoentities('Credit').' +'.price($amtAfter));
+			$diffs[] = '- '.$langs->transnoentities('Amount').': '.$beforePrefix.': '.$fmtBefore.' -> '.$afterPrefix.': '.$fmtAfter;
+		}
+
+		$chgBefore = (float) ($lineBefore->charges_amount ?? 0.0);
+		$chgAfter = (float) ($lineAfter->charges_amount ?? 0.0);
+		if (abs($chgBefore - $chgAfter) >= 0.0001) {
+			$diffs[] = '- '.$langs->transnoentities('LineCharges').': '.$beforePrefix.': '.price($chgBefore).' -> '.$afterPrefix.': '.price($chgAfter);
+		}
+
+		$stringPairs = array(
+			array('Label',                $lineBefore->label,                 $lineAfter->label),
+			array('Currency',             $lineBefore->original_currency,     $lineAfter->original_currency),
+			array('IsoRef',               $lineBefore->end_to_end_id,         $lineAfter->end_to_end_id),
+			array('AcctSvcrRef',          $lineBefore->acct_svcr_ref,         $lineAfter->acct_svcr_ref),
+			array('MandateId',            $lineBefore->mandate_id,            $lineAfter->mandate_id),
+			array('ChequeNumber',         $lineBefore->check_number,          $lineAfter->check_number),
+			array('Counterparty',         $lineBefore->counterparty_name,     $lineAfter->counterparty_name),
+			array('IBAN',                 $lineBefore->counterparty_iban,     $lineAfter->counterparty_iban),
+			array('BIC',                  $lineBefore->counterparty_bic,      $lineAfter->counterparty_bic),
+			array('Note',                 $lineBefore->note,                  $lineAfter->note),
+			array('StructuredRemittance', $lineBefore->remittance_structured, $lineAfter->remittance_structured),
+			array('BankTxCode',           $lineBefore->bank_tx_code,          $lineAfter->bank_tx_code),
+			array('ProprietaryCode',      $lineBefore->proprietary_code,      $lineAfter->proprietary_code),
+		);
+		foreach ($stringPairs as $pair) {
+			$valBefore = trim((string) ($pair[1] ?? ''));
+			$valAfter = trim((string) ($pair[2] ?? ''));
+			if ($valBefore !== $valAfter) {
+				$diffs[] = '- '.$langs->transnoentities($pair[0]).': '.$beforePrefix.': '.($valBefore !== '' ? $valBefore : '-')
+					.' -> '.$afterPrefix.': '.($valAfter !== '' ? $valAfter : '-');
+			}
+		}
+
+		$socBefore = (int) ($lineBefore->fk_soc ?? 0);
+		$socAfter = (int) ($lineAfter->fk_soc ?? 0);
+		if ($socBefore !== $socAfter) {
+			$diffs[] = '- '.$langs->transnoentities('ThirdParty').': '.$beforePrefix.': '.($socBefore > 0 ? '#'.$socBefore : '-')
+				.' -> '.$afterPrefix.': '.($socAfter > 0 ? '#'.$socAfter : '-');
+		}
+
+		$bankBefore = (int) ($lineBefore->fk_bank ?? 0);
+		$bankAfter = (int) ($lineAfter->fk_bank ?? 0);
+		if ($bankBefore !== $bankAfter) {
+			$diffs[] = '- '.$langs->transnoentities('BankEntry').': '.$beforePrefix.': '.($bankBefore > 0 ? '#'.$bankBefore : '-')
+				.' -> '.$afterPrefix.': '.($bankAfter > 0 ? '#'.$bankAfter : '-');
+		}
+
+		if ((int) $lineBefore->status !== (int) $lineAfter->status) {
+			$statusBefore = trim(strip_tags(html_entity_decode((string) $lineBefore->getLibStatut(0), ENT_QUOTES, 'UTF-8')));
+			$statusAfter = trim(strip_tags(html_entity_decode((string) $lineAfter->getLibStatut(0), ENT_QUOTES, 'UTF-8')));
+			$diffs[] = '- '.$langs->transnoentities('Status').': '.$beforePrefix.': '.$statusBefore.' -> '.$afterPrefix.': '.$statusAfter;
+		}
+
+		return $diffs;
 	}
 }

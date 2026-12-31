@@ -136,6 +136,7 @@ class ModEzCompta extends DolibarrModules
             $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_REOPEN', 'chaine', '1', '', 0, 'current', 0),
             $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_DELETE', 'chaine', '1', '', 0, 'current', 0),
             $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_ADDLINE', 'chaine', '1', '', 0, 'current', 0),
+            $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_MODIFYLINE', 'chaine', '1', '', 0, 'current', 0),
             $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_DELETELINE', 'chaine', '1', '', 0, 'current', 0),
             $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_AUTOLINK', 'chaine', '1', '', 0, 'current', 0),
             $r++ => array('MAIN_AGENDA_ACTIONAUTO_EZCOMPTA_BANKRECORD_LOCK', 'chaine', '1', '', 0, 'current', 0),
@@ -567,6 +568,7 @@ class ModEzCompta extends DolibarrModules
             array('EZCOMPTA_BANKRECORD_DELETELINE', "Suppression d'une ligne de relevé bancaire (EzCompta)",   'Executed when a line is deleted/detached from a statement',    43635407),
             array('EZCOMPTA_BANKRECORD_AUTOLINK',   "Rattachement des lignes importées au relevé (EzCompta)",  'Executed when imported lines are linked to a bank statement',  43635408),
             array('EZCOMPTA_BANKRECORD_LOCK',       "Verrouillage définitif d'un relevé bancaire (EzCompta)",   'Executed when a bank statement is permanently locked',         43635409),
+            array('EZCOMPTA_BANKRECORD_MODIFYLINE', "Modification d'une ligne de relevé bancaire (EzCompta)",  'Executed when a bank statement line is updated in EzCompta',   43635410),
         );
 
         $sql = array();
