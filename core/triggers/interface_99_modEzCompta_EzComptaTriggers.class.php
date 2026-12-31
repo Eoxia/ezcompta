@@ -67,8 +67,8 @@ class InterfaceEzComptaTriggers extends DolibarrTriggers
 			return 0;
 		}
 
-		// ActionsAuto skips *_MODIFY when object status is draft (0); handle that case here if enabled
-		if ($action !== 'EZCOMPTA_BANKRECORD_MODIFY' || !empty($object->status)) {
+		// ActionsAuto skips *_MODIFY (including *_MODIFYLINE) when object status is draft (0); handle that case here if enabled
+		if (!in_array($action, array('EZCOMPTA_BANKRECORD_MODIFY', 'EZCOMPTA_BANKRECORD_MODIFYLINE'), true) || !empty($object->status)) {
 			return 0;
 		}
 
