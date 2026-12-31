@@ -73,6 +73,9 @@ require_once DOL_DOCUMENT_ROOT.'/core/lib/date.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/compta/bank/class/account.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.formfile.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.formactions.class.php';
+if (isModEnabled('category')) {
+	require_once DOL_DOCUMENT_ROOT.'/categories/class/categorie.class.php';
+}
 dol_include_once('/ezcompta/class/bankrecord.class.php');
 dol_include_once('/ezcompta/class/bankrecordline.class.php');
 dol_include_once('/ezcompta/lib/ezcompta_bankstatement.lib.php');
@@ -82,7 +85,7 @@ if (!$user->hasRight('ezcompta', 'bankrecord', 'read')) {
 	accessforbidden();
 }
 
-$langs->loadLangs(array("banks", "bills", "compta", "ezcompta@ezcompta", "other"));
+$langs->loadLangs(array("banks", "bills", "categories", "compta", "ezcompta@ezcompta", "other"));
 
 $id = GETPOSTINT('id');
 $ref = GETPOST('ref', 'alpha');
@@ -92,11 +95,13 @@ $lineid = GETPOSTINT('lineid');
 
 $can_edit = $user->hasRight('ezcompta', 'bankrecord', 'write');
 $can_validate = $user->hasRight('ezcompta', 'bankrecord', 'validate');
+$can_lock = $user->hasRight('ezcompta', 'bankrecord', 'lock');
 $can_delete = $user->hasRight('ezcompta', 'bankrecord', 'delete');
 $allow_manual_lines = getDolGlobalInt('EZCOMPTA_BANKSTATEMENT_ALLOW_MANUAL_LINES', 0);
 
 $object = new BankRecord($db);
 $upload_dir = '';
+$is_locked = false;
 $permissiontoadd = $can_edit;
 $permtoedit = $can_edit;
 $sortfield = GETPOST('sortfield', 'aZ09comma');
@@ -113,6 +118,9 @@ if ($action != 'create' && $action != 'add') {
 		if ($res <= 0) {
 			accessforbidden($langs->trans("RecordNotFound"));
 		}
+		$is_locked = $object->isLocked();
+		$permissiontoadd = ($can_edit && !$is_locked);
+		$permtoedit = ($can_edit && !$is_locked);
 		$upload_dir = $conf->bank->dir_output.'/'.$object->fk_bank.'/statement/'.$object->id;
 	} else {
 		accessforbidden();
@@ -177,11 +185,19 @@ if ($action == 'export_csv' && !empty($object->id)) {
 
 // Standard Dolibarr file upload / delete / link actions
 if (!empty($object->id) && !empty($upload_dir)) {
-	$backtopage = $_SERVER['PHP_SELF'].'?mainmenu=accountancy&id='.$object->id;
-	include DOL_DOCUMENT_ROOT.'/core/actions_linkedfiles.inc.php';
+	$isFileWriteReq = (GETPOST('sendit', 'alpha') || GETPOST('linkit', 'restricthtml') || in_array($action, array('deletefile', 'confirm_deletefile', 'renamefile'), true) || ($action == 'confirm_updateline' && GETPOST('save', 'alpha') && GETPOST('link', 'alpha')));
+	if ($is_locked && $isFileWriteReq) {
+		setEventMessages($langs->trans("ErrorBankStatementLockedCannotModifyFiles"), null, 'errors');
+		header("Location: ".$_SERVER['PHP_SELF'].'?mainmenu=accountancy&id='.$object->id);
+		exit;
+	}
+	if (!$is_locked) {
+		$backtopage = $_SERVER['PHP_SELF'].'?mainmenu=accountancy&id='.$object->id;
+		include DOL_DOCUMENT_ROOT.'/core/actions_linkedfiles.inc.php';
 
-	if (GETPOST('sendit', 'alpha') || ($action == 'confirm_deletefile' && $confirm == 'yes')) {
-		$object->syncLastMainDoc($upload_dir, $user);
+		if (GETPOST('sendit', 'alpha') || ($action == 'confirm_deletefile' && $confirm == 'yes')) {
+			$object->syncLastMainDoc($upload_dir, $user);
+		}
 	}
 }
 
@@ -228,6 +244,10 @@ if ($action == 'add' && $can_edit) {
 	} else {
 		$res = $object->create($user);
 		if ($res > 0) {
+			if (isModEnabled('category')) {
+				$categories = array_map('intval', GETPOST('categories', 'array:int'));
+				$object->setCategories($categories);
+			}
 			if (!empty($object->nb_operations) && $object->nb_operations > 0) {
 				for ($i = 1; $i <= $object->nb_operations; $i++) {
 					$default_date = !empty($object->dt_from) ? $object->dt_from : dol_now();
@@ -285,17 +305,34 @@ if ($action == 'auto_link' && $can_edit && $object->status == BankRecord::STATUS
 }
 
 // Action: Validate statement
-if ($action == 'confirm_validate' && $confirm == 'yes' && $can_validate) {
-	$object->fetch_lines();
-	$nb_lines = count($object->lines);
-	if ($object->nb_operations !== null && $object->nb_operations > 0 && $nb_lines != $object->nb_operations) {
-		setEventMessages($langs->trans("ErrorLinesCountMismatchWithNbOperations", $nb_lines, $object->nb_operations), null, 'errors');
-		header("Location: ".$_SERVER["PHP_SELF"]."?mainmenu=accountancy&id=".$object->id);
-		exit;
-	}
-
+if ($action == 'confirm_validate' && $confirm == 'yes' && $can_validate && !$is_locked) {
 	$res = $object->validate($user);
 	if ($res > 0) {
+		setEventMessages($langs->trans("RecordSaved"), null, 'mesgs');
+	} else {
+		setEventMessages($object->error, $object->errors, 'errors');
+	}
+	header("Location: ".$_SERVER["PHP_SELF"]."?mainmenu=accountancy&id=".$object->id);
+	exit;
+}
+
+// Action: Lock statement (permanent)
+if ($action == 'confirm_lock' && $confirm == 'yes' && $can_lock) {
+	$res = $object->lock($user);
+	if ($res > 0) {
+		setEventMessages($langs->trans("RecordSaved"), null, 'mesgs');
+	} else {
+		setEventMessages($object->error, $object->errors, 'errors');
+	}
+	header("Location: ".$_SERVER["PHP_SELF"]."?mainmenu=accountancy&id=".$object->id);
+	exit;
+}
+
+// Action: Update tags/categories (remains unlocked for classification)
+if ($action == 'update_tags' && $can_edit && isModEnabled('category')) {
+	$categories = array_map('intval', GETPOST('categories', 'array:int'));
+	$resTag = $object->setCategories($categories);
+	if ($resTag >= 0) {
 		setEventMessages($langs->trans("RecordSaved"), null, 'mesgs');
 	} else {
 		setEventMessages($object->error, $object->errors, 'errors');
@@ -329,7 +366,7 @@ if ($action == 'confirm_delete' && $confirm == 'yes' && $can_delete) {
 }
 
 // Action: Update header
-if ($action == 'update_header' && $can_edit && $object->status != BankRecord::STATUS_VALIDATED) {
+if ($action == 'update_header' && $can_edit && $object->status == BankRecord::STATUS_DRAFT) {
 	$object->ref = trim(GETPOST('ref', 'alpha'));
 	$object->ref_ext = trim(GETPOST('ref_ext', 'alpha'));
 	$object->dt_from = GETPOSTDATE('dt_from', '12:00:00', 'tzuserrel');
@@ -350,6 +387,10 @@ if ($action == 'update_header' && $can_edit && $object->status != BankRecord::ST
 
 	$res = $object->update($user);
 	if ($res > 0) {
+		if (isModEnabled('category')) {
+			$categories = array_map('intval', GETPOST('categories', 'array:int'));
+			$object->setCategories($categories);
+		}
 		setEventMessages($langs->trans("RecordSaved"), null, 'mesgs');
 	} else {
 		setEventMessages($object->error, $object->errors, 'errors');
@@ -359,7 +400,7 @@ if ($action == 'update_header' && $can_edit && $object->status != BankRecord::ST
 }
 
 // Action: Add line
-if ($action == 'addline' && $can_edit && $object->status != BankRecord::STATUS_VALIDATED && !empty($allow_manual_lines)) {
+if ($action == 'addline' && $can_edit && $object->status == BankRecord::STATUS_DRAFT && !empty($allow_manual_lines)) {
 	$bdate = GETPOSTDATE('bdate', '12:00:00', 'tzuserrel');
 	$vdate = GETPOSTDATE('vdate', '12:00:00', 'tzuserrel');
 	if (empty($bdate)) {
@@ -421,7 +462,7 @@ if ($action == 'addline' && $can_edit && $object->status != BankRecord::STATUS_V
 }
 
 // Action: Update line
-if ($action == 'updateline' && $can_edit && $object->status != BankRecord::STATUS_VALIDATED) {
+if ($action == 'updateline' && $can_edit && $object->status == BankRecord::STATUS_DRAFT) {
 	$bdate = GETPOSTDATE('bdate', '12:00:00', 'tzuserrel');
 	$vdate = GETPOSTDATE('vdate', '12:00:00', 'tzuserrel');
 	$label = trim(GETPOST('label', 'restricthtml'));
@@ -480,7 +521,7 @@ if ($action == 'updateline' && $can_edit && $object->status != BankRecord::STATU
 }
 
 // Action: Delete line
-if ($action == 'confirm_deleteline' && $confirm == 'yes' && $can_delete && $lineid > 0 && $object->status != BankRecord::STATUS_VALIDATED && (!empty($allow_manual_lines) || count($object->lines) > (int) $object->nb_operations)) {
+if ($action == 'confirm_deleteline' && $confirm == 'yes' && $can_delete && $lineid > 0 && $object->status == BankRecord::STATUS_DRAFT && (!empty($allow_manual_lines) || count($object->lines) > (int) $object->nb_operations)) {
 	$res = $object->deleteline($user, $lineid);
 	if ($res > 0) {
 		setEventMessages($langs->trans("RecordDeleted"), null, 'mesgs');
@@ -603,6 +644,13 @@ if ($action == 'create') {
 	// Nb operations
 	print '<tr><td>'.$langs->trans("NbOfOperations").'</td><td><input type="number" name="nb_operations" class="width100" placeholder="0"></td></tr>';
 
+	// Tags / Categories
+	if (isModEnabled('category')) {
+		print '<tr><td>'.$langs->trans("Categories").'</td><td>';
+		print $form->selectCategories('bankrecord', 'categories', $object);
+		print '</td></tr>';
+	}
+
 	// Public Note
 	print '<tr><td>'.$langs->trans("NotePublic").'</td><td>';
 	print '<textarea name="note_public" class="centpercent" rows="3"></textarea>';
@@ -672,18 +720,29 @@ if (!empty($object->last_main_doc) && file_exists($conf->bank->dir_output.'/'.$o
 $title = $langs->trans("BankStatement")." - ".dol_escape_htmltag($object->ref);
 llxHeader('', $title, '', '', 0, 0, '', '', '', 'mod-ezcompta page-bankstatement-card');
 
+$validate_block_msg = '';
+if (!$lines_count_matches) {
+	$validate_block_msg = $warn_msg;
+} elseif ($object->opening_balance === null || $object->closing_balance === null) {
+	$validate_block_msg = $langs->trans("ErrorBalancesRequiredToValidate");
+} elseif (abs((float) $stats['gap']) >= 0.001) {
+	$validate_block_msg = $langs->trans("ErrorBalanceGapMustBeZero", price($stats['gap']));
+}
+
 // Confirmation modals
-if ($action == 'validate' && $can_validate) {
-	if (!$lines_count_matches) {
-		setEventMessages($warn_msg, null, 'warnings');
+if ($action == 'validate' && $can_validate && $object->status == BankRecord::STATUS_DRAFT) {
+	if ($validate_block_msg !== '') {
+		setEventMessages($validate_block_msg, null, 'warnings');
 	} else {
 		print $form->formconfirm($_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id, $langs->trans('Validate'), $langs->trans('ConfirmValidateBankStatement'), 'confirm_validate', '', 0, 1);
 	}
-} elseif ($action == 'reopen' && $can_validate) {
+} elseif ($action == 'lock' && $can_lock && !$is_locked) {
+	print $form->formconfirm($_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id, $langs->trans('LockStatement'), $langs->trans('ConfirmLockBankStatement'), 'confirm_lock', '', 0, 1);
+} elseif ($action == 'reopen' && $can_validate && $object->status == BankRecord::STATUS_VALIDATED) {
 	print $form->formconfirm($_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id, $langs->trans('ReOpen'), $langs->trans('ConfirmReopenBankStatement'), 'confirm_reopen', '', 0, 1);
-} elseif ($action == 'delete' && $can_delete) {
+} elseif ($action == 'delete' && $can_delete && !$is_locked) {
 	print $form->formconfirm($_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id, $langs->trans('DeleteBankStatement'), $langs->trans('ConfirmDeleteObject'), 'confirm_delete', '', 0, 1);
-} elseif ($action == 'ask_deleteline') {
+} elseif ($action == 'ask_deleteline' && $object->status == BankRecord::STATUS_DRAFT) {
 	print $form->formconfirm($_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&lineid='.$lineid, $langs->trans('DeleteLine'), $langs->trans('ConfirmDeleteLine'), 'confirm_deleteline', '', 0, 1);
 }
 
@@ -722,7 +781,7 @@ foreach ($object->lines as $line_chk) {
 // Statement balances summary
 print '<div class="underbanner clearboth"></div>';
 
-if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STATUS_VALIDATED) {
+if ($action == 'edit_header' && $can_edit && $object->status == BankRecord::STATUS_DRAFT) {
 	// Edit header form
 	print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'">';
 	print '<input type="hidden" name="token" value="'.newToken().'">';
@@ -743,6 +802,9 @@ if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STAT
 	print '<tr><td>'.$langs->trans("TotalDebit").'</td><td><input type="text" name="total_debit" value="'.price2num($object->total_debit).'" class="width100 right"> €</td></tr>';
 	print '<tr><td>'.$langs->trans("TotalCredit").'</td><td><input type="text" name="total_credit" value="'.price2num($object->total_credit).'" class="width100 right"> €</td></tr>';
 	print '<tr><td>'.$langs->trans("NbOfOperations").'</td><td><input type="number" name="nb_operations" value="'.($object->nb_operations !== null ? (int) $object->nb_operations : '').'" class="width100"></td></tr>';
+	if (isModEnabled('category')) {
+		print '<tr><td>'.$langs->trans("Categories").'</td><td>'.$form->selectCategories('bankrecord', 'categories', $object).'</td></tr>';
+	}
 	print '<tr><td>'.$langs->trans("NotePublic").'</td><td><textarea name="note_public" class="centpercent" rows="3">'.dol_escape_htmltag($object->note_public).'</textarea></td></tr>';
 	print '<tr><td>'.$langs->trans("NotePrivate").'</td><td><textarea name="note_private" class="centpercent" rows="3">'.dol_escape_htmltag($object->note_private).'</textarea></td></tr>';
 	print '</table>';
@@ -803,6 +865,26 @@ if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STAT
 		print '<span class="badge badge-status8 bold" title="'.$langs->trans("BalanceGap").'"><span class="fas fa-exclamation-triangle paddingright"></span>'.price($gap).'</span>';
 	}
 	print '</td></tr>';
+
+	// Tags / Categories (remains unlocked even when statement is locked)
+	if (isModEnabled('category')) {
+		print '<tr><td class="valignmiddle">'.$langs->trans("Categories").'</td><td>';
+		if ($action == 'edit_tags' && $can_edit) {
+			print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'" class="inline-block">';
+			print '<input type="hidden" name="token" value="'.newToken().'">';
+			print '<input type="hidden" name="action" value="update_tags">';
+			print $form->selectCategories('bankrecord', 'categories', $object);
+			print ' <input type="submit" class="button button-save button-small" value="'.$langs->trans("Save").'">';
+			print ' <a class="button button-cancel button-small" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'">'.$langs->trans("Cancel").'</a>';
+			print '</form>';
+		} else {
+			print $form->showCategories($object->id, 'bankrecord', 1);
+			if ($can_edit) {
+				print ' <a class="editfielda" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=edit_tags&token='.newToken().'" title="'.dol_escape_htmltag($langs->trans("Edit")).'">'.img_picto($langs->trans("Edit"), 'edit').'</a>';
+			}
+		}
+		print '</td></tr>';
+	}
 
 	print '</table>';
 	print '</div>';
@@ -892,26 +974,68 @@ if ($action == 'edit_header' && $can_edit && $object->status != BankRecord::STAT
 	}
 	print '</td></tr>';
 
-	// Author / creation & validation dates
+	// Latest event (from Agenda ActionComm, falling back to latest header timestamp)
 	print '<tr><td>'.$langs->trans("Info").'</td><td class="right font-small opacitymedium">';
-	$author_html = '';
-	if (!empty($object->fk_user_author)) {
-		$uauthor = new User($db);
-		if ($uauthor->fetch($object->fk_user_author) > 0) {
-			$author_html = $uauthor->getNomUrl(1);
-		}
-	}
-	print $langs->transnoentities("CreatedByOn", ($author_html ? $author_html : '&mdash;'), dol_print_date($object->date_creation, 'dayhour'));
-	if (!empty($object->date_valid)) {
-		$valid_html = '';
-		if (!empty($object->fk_user_valid)) {
-			$uvalid = new User($db);
-			if ($uvalid->fetch($object->fk_user_valid) > 0) {
-				$valid_html = $uvalid->getNomUrl(1);
+	$last_event_html = '';
+	if (isModEnabled('agenda')) {
+		$sqlLastEvt = "SELECT id, code, label, datep, datec, fk_user_action, fk_user_author";
+		$sqlLastEvt .= " FROM ".MAIN_DB_PREFIX."actioncomm";
+		$sqlLastEvt .= " WHERE fk_element = ".((int) $object->id);
+		$sqlLastEvt .= " AND elementtype IN ('bankrecord', 'bankrecord@ezcompta')";
+		$sqlLastEvt .= " AND entity IN (".getEntity('agenda').")";
+		$sqlLastEvt .= " ORDER BY datep DESC, id DESC";
+		$sqlLastEvt .= $db->plimit(1);
+		$resLastEvt = $db->query($sqlLastEvt);
+		if ($resLastEvt) {
+			$objEvt = $db->fetch_object($resLastEvt);
+			$db->free($resLastEvt);
+			if ($objEvt) {
+				$evtUserId = !empty($objEvt->fk_user_action) ? (int) $objEvt->fk_user_action : (int) $objEvt->fk_user_author;
+				$evtUserHtml = '';
+				if ($evtUserId > 0) {
+					$uevt = new User($db);
+					if ($uevt->fetch($evtUserId) > 0) {
+						$evtUserHtml = $uevt->getNomUrl(1);
+					}
+				}
+				$evtDate = !empty($objEvt->datep) ? $db->jdate($objEvt->datep) : $db->jdate($objEvt->datec);
+				$evtUrl = dol_buildpath('/comm/action/card.php', 1).'?id='.((int) $objEvt->id).'&mainmenu=accountancy';
+				$evtLabel = '<a href="'.$evtUrl.'" title="'.dol_escape_htmltag((string) $objEvt->code).'">'.dol_escape_htmltag((string) $objEvt->label).'</a>';
+				$last_event_html = $langs->transnoentities("LastEventByOn", $evtLabel, ($evtUserHtml ? $evtUserHtml : '&mdash;'), dol_print_date($evtDate, 'dayhour'));
 			}
 		}
-		print '<br>'.$langs->transnoentities("ValidatedByOn", ($valid_html ? $valid_html : '&mdash;'), dol_print_date($object->date_valid, 'dayhour'));
 	}
+	if ($last_event_html === '') {
+		if (!empty($object->date_lock)) {
+			$lock_html = '';
+			if (!empty($object->fk_user_lock)) {
+				$ulock = new User($db);
+				if ($ulock->fetch($object->fk_user_lock) > 0) {
+					$lock_html = $ulock->getNomUrl(1);
+				}
+			}
+			$last_event_html = $langs->transnoentities("LockedByOn", ($lock_html ? $lock_html : '&mdash;'), dol_print_date($object->date_lock, 'dayhour'));
+		} elseif (!empty($object->date_valid)) {
+			$valid_html = '';
+			if (!empty($object->fk_user_valid)) {
+				$uvalid = new User($db);
+				if ($uvalid->fetch($object->fk_user_valid) > 0) {
+					$valid_html = $uvalid->getNomUrl(1);
+				}
+			}
+			$last_event_html = $langs->transnoentities("ValidatedByOn", ($valid_html ? $valid_html : '&mdash;'), dol_print_date($object->date_valid, 'dayhour'));
+		} else {
+			$author_html = '';
+			if (!empty($object->fk_user_author)) {
+				$uauthor = new User($db);
+				if ($uauthor->fetch($object->fk_user_author) > 0) {
+					$author_html = $uauthor->getNomUrl(1);
+				}
+			}
+			$last_event_html = $langs->transnoentities("CreatedByOn", ($author_html ? $author_html : '&mdash;'), dol_print_date($object->date_creation, 'dayhour'));
+		}
+	}
+	print $last_event_html;
 	print '</td></tr>';
 
 	print '</table>';
@@ -951,7 +1075,7 @@ print dol_get_fiche_end();
 
 print '<div class="tabsAction">';
 
-if ($can_edit && $object->status != BankRecord::STATUS_VALIDATED && $action != 'edit_header') {
+if ($can_edit && $object->status == BankRecord::STATUS_DRAFT && $action != 'edit_header') {
 	print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=edit_header&token='.newToken().'">'.$langs->trans("Modify").'</a>';
 }
 
@@ -960,16 +1084,31 @@ if ($can_edit && $object->status == BankRecord::STATUS_DRAFT) {
 }
 
 if ($can_validate && $object->status == BankRecord::STATUS_DRAFT) {
-	if ($lines_count_matches) {
+	if ($validate_block_msg === '') {
 		print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=validate&token='.newToken().'">'.$langs->trans("Validate").'</a>';
 	} else {
-		print '<a class="butActionRefused classfortooltip" href="#" title="'.dol_escape_htmltag($warn_msg).'">'.$langs->trans("Validate").'</a>';
+		print '<a class="butActionRefused classfortooltip" href="#" title="'.dol_escape_htmltag($validate_block_msg).'">'.$langs->trans("Validate").'</a>';
 	}
-} elseif ($can_validate && $object->status == BankRecord::STATUS_VALIDATED) {
-	print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=reopen&token='.newToken().'">'.$langs->trans("ReOpen").'</a>';
+} elseif ($object->status == BankRecord::STATUS_VALIDATED || $object->status == BankRecord::STATUS_RECONCILED) {
+	if ($can_validate && $object->status == BankRecord::STATUS_VALIDATED) {
+		print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=reopen&token='.newToken().'">'.$langs->trans("ReOpen").'</a>';
+	}
+	if ($can_lock) {
+		$lock_block_msg = $validate_block_msg;
+		if ($lock_block_msg === '' && $prev_statement !== null && !$prev_statement->isLocked()) {
+			$lock_block_msg = $langs->trans("ErrorPreviousStatementMustBeLocked", $prev_statement->ref);
+		} elseif ($lock_block_msg === '' && empty($pdf_file_path)) {
+			$lock_block_msg = $langs->trans("ErrorPdfRequiredToLockStatement");
+		}
+		if ($lock_block_msg === '') {
+			print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=lock&token='.newToken().'"><span class="fas fa-lock paddingright"></span>'.$langs->trans("LockStatement").'</a>';
+		} else {
+			print '<a class="butActionRefused classfortooltip" href="#" title="'.dol_escape_htmltag($lock_block_msg).'"><span class="fas fa-lock paddingright"></span>'.$langs->trans("LockStatement").'</a>';
+		}
+	}
 }
 
-if ($can_delete) {
+if ($can_delete && !$is_locked) {
 	print '<a class="butActionDelete" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&id='.$object->id.'&action=delete&token='.newToken().'">'.$langs->trans("Delete").'</a>';
 }
 
@@ -1000,9 +1139,9 @@ if ($out_of_period_count > 0) {
 	print '<div class="error marginbottom"><span class="fas fa-exclamation-triangle paddingright"></span> '.$langs->trans("OutOfPeriodLinesWarning", (string) $out_of_period_count, dol_print_date($object->dt_from, 'day'), dol_print_date($object->dt_to, 'day')).'</div>';
 }
 
-$can_add_or_edit = ($can_edit && $object->status != BankRecord::STATUS_VALIDATED);
+$can_add_or_edit = ($can_edit && $object->status == BankRecord::STATUS_DRAFT);
 $can_add_lines = ($can_add_or_edit && !empty($allow_manual_lines));
-$can_delete_lines = ($can_delete && $object->status != BankRecord::STATUS_VALIDATED && (!empty($allow_manual_lines) || $num_lines > (int) $object->nb_operations));
+$can_delete_lines = ($can_delete && $object->status == BankRecord::STATUS_DRAFT && (!empty($allow_manual_lines) || $num_lines > (int) $object->nb_operations));
 $show_actions_col = ($can_add_or_edit || $can_delete_lines);
 $total_cols = $show_actions_col ? 9 : 8;
 
@@ -1182,7 +1321,9 @@ $relativepathwithnofile = $object->fk_bank.'/statement/'.$object->id.'/';
 print '<div class="fichecenter"><div class="fichehalfleft">';
 print '<div id="bankstatement-documents" class="margintoponly">';
 include DOL_DOCUMENT_ROOT.'/core/tpl/document_actions_post_headers.tpl.php';
-ezcomptaPrintDragAndDropUploadScript();
+if (!$is_locked && $permissiontoadd) {
+	ezcomptaPrintDragAndDropUploadScript();
+}
 print '</div>';
 print '</div><div class="fichehalfright">';
 if (isModEnabled('agenda') && ($user->hasRight('agenda', 'myactions', 'read') || $user->hasRight('agenda', 'allactions', 'read'))) {

@@ -375,6 +375,14 @@ function ezcomptaGetBankLineOriginInfo($line, $langs)
 		$code = 'CSV';
 		$label = $langs->transnoentities("OriginImportCsv");
 		$icon = 'fa-file-csv';
+	} elseif ($recTypeOrig === 'MANUAL') {
+		$code = 'MANUAL';
+		$label = $langs->transnoentities("OriginImportManual");
+		$icon = 'fa-pencil-alt';
+	} elseif ($recTypeOrig === 'FROM_STATEMENT') {
+		$code = 'FROM_STATEMENT';
+		$label = $langs->transnoentities("OriginImportFromStatement");
+		$icon = 'fa-copy';
 	} elseif ($fitid !== '' || ($datas !== '' && strpos($datas, '<STMTTRN>') !== false)) {
 		$code = 'OFX';
 		$label = $langs->transnoentities("OriginImportOfx");
@@ -585,11 +593,15 @@ function ezcomptaRenderMonthlyMatrix($db, $langs, $reconcilable_accounts, $fisca
 				$gap = $st['gap'];
 				$has_gap = ($gap !== null && abs($gap) >= 0.001);
 				$ops_mismatch = (!empty($rec->nb_operations) && (int) $rec->nb_operations > 0 && $nb_lines != (int) $rec->nb_operations);
-				$is_valid = ((int) $rec->status === BankRecord::STATUS_VALIDATED || (int) $rec->status === BankRecord::STATUS_RECONCILED);
+				$is_locked = ((int) $rec->status === BankRecord::STATUS_LOCKED);
+				$is_valid = ((int) $rec->status === BankRecord::STATUS_VALIDATED || (int) $rec->status === BankRecord::STATUS_RECONCILED || $is_locked);
 
 				if ($has_gap || $ops_mismatch) {
 					$box_cls = 'ezc-box-warn';
 					$icon_html = '<span class="fas fa-exclamation-triangle ezc-val-err"></span>';
+				} elseif ($is_locked) {
+					$box_cls = 'ezc-box-ok';
+					$icon_html = '<span class="fas fa-lock ezc-val-ok" title="'.dol_escape_htmltag($langs->trans("Locked")).'"></span>';
 				} elseif ($is_valid) {
 					$box_cls = 'ezc-box-ok';
 					$icon_html = '<span class="fas fa-check-circle ezc-val-ok"></span>';
@@ -656,4 +668,1156 @@ function ezcomptaRenderMonthlyMatrix($db, $langs, $reconcilable_accounts, $fisca
 	print '</table>';
 	print '</div>';
 	print '</div>';
+}
+
+/**
+ * Compute signed amount (+ credit, - debit) from a llx_bank_import row object.
+ *
+ * @param  stdClass $obj Row object from llx_bank_import
+ * @return float
+ */
+function ezcomptaSignedImportAmount($obj)
+{
+	$deb = abs((float) $obj->amount_debit);
+	$crd = abs((float) $obj->amount_credit);
+	if ($crd > 0 || $deb > 0) {
+		return (float) ($crd - $deb);
+	}
+	return isset($obj->original_amount) ? (float) $obj->original_amount : 0.0;
+}
+
+/**
+ * Extract the best ISO / bank transaction reference string from a llx_bank_import row.
+ *
+ * @param  stdClass $obj Row object from llx_bank_import
+ * @return string
+ */
+function ezcomptaLineIsoRef($obj)
+{
+	if (!empty($obj->end_to_end_id)) {
+		return (string) $obj->end_to_end_id;
+	}
+	if (!empty($obj->acct_svcr_ref)) {
+		return (string) $obj->acct_svcr_ref;
+	}
+	if (!empty($obj->fitid)) {
+		return (string) $obj->fitid;
+	}
+	if (!empty($obj->check_number)) {
+		return (string) $obj->check_number;
+	}
+	return '';
+}
+
+/**
+ * Check whether a llx_bank_import row originated from a bank import (OFX/CAMT/CSV/MANUAL).
+ *
+ * @param  stdClass $obj Row object from llx_bank_import
+ * @return bool
+ */
+function ezcomptaIsImportedLineObject($obj)
+{
+	return (!empty($obj->import_key) || !empty($obj->fitid) || !empty($obj->datas) || !empty($obj->fk_bank_record_import) || !empty($obj->date_scraped) || !empty($obj->record_type_origin));
+}
+
+/**
+ * Compute a normalized 0..100 label similarity percentage for line matching.
+ *
+ * @param  string $a First label
+ * @param  string $b Second label
+ * @return float
+ */
+function ezcomptaLabelSimilarityScore($a, $b)
+{
+	$normA = (string) preg_replace('/[^a-z0-9]+/', ' ', dol_strtolower(dol_string_unaccent((string) $a)));
+	$normB = (string) preg_replace('/[^a-z0-9]+/', ' ', dol_strtolower(dol_string_unaccent((string) $b)));
+	$normA = trim($normA);
+	$normB = trim($normB);
+	if ($normA === '' || $normB === '') {
+		return 0.0;
+	}
+	if ($normA === $normB || strpos($normA, $normB) !== false || strpos($normB, $normA) !== false) {
+		return 100.0;
+	}
+	$pct = 0.0;
+	similar_text($normA, $normB, $pct);
+	return (float) $pct;
+}
+
+/**
+ * Format Dolibarr invoice/supplier invoice status info cleanly.
+ *
+ * @param  int       $fk_statut Invoice fk_statut
+ * @param  int       $paye      Paid flag
+ * @param  Translate $langs     Translate object
+ * @return array{label:string,css:string}
+ */
+function ezcomptaGetInvoicePieceStatusInfo($fk_statut, $paye, Translate $langs)
+{
+	if ((int) $paye === 1 || (int) $fk_statut === 2) {
+		return array('label' => $langs->trans("PieceStatusPaid"), 'css' => 'badge-status4');
+	}
+	if ((int) $fk_statut === 3) {
+		return array('label' => $langs->trans("PieceStatusAbandoned"), 'css' => 'badge-status5');
+	}
+	if ((int) $fk_statut === 1) {
+		return array('label' => $langs->trans("PieceStatusUnpaid"), 'css' => 'badge-warning');
+	}
+	return array('label' => $langs->trans("PieceStatusDraft"), 'css' => 'badge-status1');
+}
+
+/**
+ * Build rich HTML hover tooltip for an accounting piece (thirdparty, contacts, dates, amounts, remaining to pay).
+ *
+ * @param  array<string,mixed> $info  Piece metadata map
+ * @param  Translate           $langs Translate object
+ * @return string                     HTML tooltip content for dolPrintHTMLForAttribute()
+ */
+function ezcomptaFormatPieceHoverTooltip(array $info, Translate $langs)
+{
+	$langs->loadLangs(array('main', 'bills', 'companies', 'other'));
+	$lines = array();
+	$title = !empty($info['title']) ? $info['title'] : $langs->trans("PieceStatus");
+	$lines[] = '<u><b>'.dol_escape_htmltag((string) $title).'</b></u>'.(!empty($info['status_label']) ? ' <span class="badge '.dol_escape_htmltag((string) $info['status_css']).' font-small">'.dol_escape_htmltag((string) $info['status_label']).'</span>' : '');
+
+	if (!empty($info['ref'])) {
+		$lines[] = '<b>'.$langs->trans("Ref").':</b> '.dol_escape_htmltag((string) $info['ref']);
+	}
+	if (!empty($info['ext_ref'])) {
+		$lines[] = '<b>'.$langs->trans(!empty($info['ext_ref_label']) ? $info['ext_ref_label'] : 'Ref').':</b> '.dol_escape_htmltag((string) $info['ext_ref']);
+	}
+	if (!empty($info['label'])) {
+		$lines[] = '<b>'.$langs->trans("Label").':</b> '.dol_escape_htmltag((string) $info['label']);
+	}
+	if (!empty($info['soc_name'])) {
+		$socStr = dol_escape_htmltag((string) $info['soc_name']);
+		$socExtras = array();
+		if (!empty($info['soc_phone'])) {
+			$socExtras[] = dol_escape_htmltag((string) $info['soc_phone']);
+		}
+		if (!empty($info['soc_email'])) {
+			$socExtras[] = dol_escape_htmltag((string) $info['soc_email']);
+		}
+		if (!empty($socExtras)) {
+			$socStr .= ' ('.implode(' &bull; ', $socExtras).')';
+		}
+		$lines[] = '<b>'.$langs->trans("ThirdParty").':</b> '.$socStr;
+	}
+	if (!empty($info['contacts'])) {
+		$contactLines = array();
+		foreach ($info['contacts'] as $c) {
+			$cTxt = dol_escape_htmltag((string) $c['name']);
+			if (!empty($c['role'])) {
+				$cTxt .= ' ['.dol_escape_htmltag((string) $c['role']).']';
+			}
+			$cExtra = array();
+			if (!empty($c['phone'])) {
+				$cExtra[] = dol_escape_htmltag((string) $c['phone']);
+			}
+			if (!empty($c['email'])) {
+				$cExtra[] = dol_escape_htmltag((string) $c['email']);
+			}
+			if (!empty($cExtra)) {
+				$cTxt .= ' - '.implode(' / ', $cExtra);
+			}
+			$contactLines[] = $cTxt;
+		}
+		$lines[] = '<b>'.$langs->trans("Contacts").':</b> '.implode('<br>&nbsp;&nbsp;&bull; ', $contactLines);
+	}
+	if (!empty($info['datef'])) {
+		$dateStr = dol_print_date((int) $info['datef'], 'day');
+		if (!empty($info['date_due'])) {
+			$dateStr .= ' | <b>'.$langs->trans("DateDue").':</b> '.dol_print_date((int) $info['date_due'], 'day');
+		}
+		$lines[] = '<b>'.$langs->trans("Date").':</b> '.$dateStr;
+	}
+	if (!empty($info['pay_date'])) {
+		$payStr = dol_print_date((int) $info['pay_date'], 'day');
+		if (!empty($info['pay_num'])) {
+			$payStr .= ' ('.dol_escape_htmltag((string) $info['pay_num']).')';
+		}
+		$lines[] = '<b>'.$langs->trans("DatePayment").':</b> '.$payStr;
+	}
+	if (isset($info['total_ttc'])) {
+		$amtStr = '';
+		if (isset($info['total_ht'])) {
+			$amtStr .= 'HT: '.price((float) $info['total_ht'], 0, $langs, 1, -1, 2).' | ';
+		}
+		if (isset($info['total_tva']) && abs((float) $info['total_tva']) >= 0.001) {
+			$amtStr .= 'TVA: '.price((float) $info['total_tva'], 0, $langs, 1, -1, 2).' | ';
+		}
+		$amtStr .= '<b>TTC: '.price((float) $info['total_ttc'], 0, $langs, 1, -1, 2).'</b>';
+		$lines[] = '<b>'.$langs->trans("Amount").':</b> '.$amtStr;
+	}
+	if (isset($info['payment_line_amount'])) {
+		$lines[] = '<b>'.$langs->trans("ThisPaymentAmount").':</b> '.price((float) $info['payment_line_amount'], 0, $langs, 1, -1, 2);
+	}
+	if (isset($info['total_paid']) && isset($info['remain_to_pay'])) {
+		$lines[] = '<b>'.$langs->trans("AlreadyPaid").':</b> '.price((float) $info['total_paid'], 0, $langs, 1, -1, 2).' | <b>'.$langs->trans("RemainderToPay").':</b> '.price((float) $info['remain_to_pay'], 0, $langs, 1, -1, 2);
+	}
+	if (!empty($info['note_public'])) {
+		$cleanNote = trim(preg_replace('/\s+/', ' ', strip_tags((string) $info['note_public'])));
+		if ($cleanNote !== '') {
+			$lines[] = '<b>'.$langs->trans("NotePublic").':</b> '.dol_escape_htmltag(dol_trunc($cleanNote, 120));
+		}
+	}
+
+	return implode('<br>', $lines);
+}
+
+/**
+ * Batch-load linked accounting documents (invoices, supplier invoices, various payments, companies, contacts)
+ * for a list of llx_bank rowids without N+1 queries.
+ *
+ * @param  DoliDB           $db      Database handler
+ * @param  array<int>       $bankIds List of llx_bank rowids
+ * @param  Translate        $langs   Translate object
+ * @return array<int,array<string,mixed>> Indexed by fk_bank
+ */
+function ezcomptaLoadBatchLinkedDocuments(DoliDB $db, array $bankIds, Translate $langs)
+{
+	$result = array();
+	$bankIds = array_values(array_unique(array_filter(array_map('intval', $bankIds), function ($v) {
+		return $v > 0;
+	})));
+	if (empty($bankIds)) {
+		return $result;
+	}
+
+	$payIds = array();
+	$paySuppIds = array();
+	$payVarIds = array();
+	$urlsByBank = array();
+
+	$sqlUrl = "SELECT bu.fk_bank, bu.url_id, bu.url, bu.label, bu.type";
+	$sqlUrl .= " FROM ".MAIN_DB_PREFIX."bank_url as bu";
+	$sqlUrl .= " WHERE bu.fk_bank IN (".$db->sanitize(implode(',', $bankIds)).")";
+	$resUrl = $db->query($sqlUrl);
+	if ($resUrl) {
+		while ($obj = $db->fetch_object($resUrl)) {
+			$bid = (int) $obj->fk_bank;
+			if (!isset($urlsByBank[$bid])) {
+				$urlsByBank[$bid] = array();
+			}
+			$urlsByBank[$bid][] = $obj;
+			if ($obj->type === 'payment' && (int) $obj->url_id > 0) {
+				$payIds[(int) $obj->url_id] = (int) $obj->url_id;
+			} elseif ($obj->type === 'payment_supplier' && (int) $obj->url_id > 0) {
+				$paySuppIds[(int) $obj->url_id] = (int) $obj->url_id;
+			} elseif ($obj->type === 'payment_various' && (int) $obj->url_id > 0) {
+				$payVarIds[(int) $obj->url_id] = (int) $obj->url_id;
+			}
+		}
+		$db->free($resUrl);
+	}
+
+	$custFacIds = array();
+	$suppFacIds = array();
+	$socIds = array();
+
+	// Customer invoices attached to payments
+	$custInvByPay = array();
+	if (!empty($payIds)) {
+		$sqlPf = "SELECT pf.fk_paiement, pf.amount as payment_line_amount, p.datep as pay_date, p.num_paiement as pay_num, ";
+		$sqlPf .= "f.rowid as facid, f.ref, f.ref_client, f.datef, f.date_lim_reglement, f.total_ht, f.total_tva, f.total_ttc, f.fk_statut, f.paye, f.note_public, f.fk_soc, ";
+		$sqlPf .= "s.nom as soc_name, s.phone as soc_phone, s.email as soc_email, ";
+		$sqlPf .= "COALESCE((SELECT SUM(pf2.amount) FROM ".MAIN_DB_PREFIX."paiement_facture as pf2 WHERE pf2.fk_facture = f.rowid), 0) as total_paid ";
+		$sqlPf .= "FROM ".MAIN_DB_PREFIX."paiement_facture as pf ";
+		$sqlPf .= "INNER JOIN ".MAIN_DB_PREFIX."facture as f ON f.rowid = pf.fk_facture ";
+		$sqlPf .= "LEFT JOIN ".MAIN_DB_PREFIX."paiement as p ON p.rowid = pf.fk_paiement ";
+		$sqlPf .= "LEFT JOIN ".MAIN_DB_PREFIX."societe as s ON s.rowid = f.fk_soc ";
+		$sqlPf .= "WHERE pf.fk_paiement IN (".$db->sanitize(implode(',', array_values($payIds))).")";
+		$resPf = $db->query($sqlPf);
+		if ($resPf) {
+			while ($obj = $db->fetch_object($resPf)) {
+				$custInvByPay[(int) $obj->fk_paiement][] = $obj;
+				$custFacIds[(int) $obj->facid] = (int) $obj->facid;
+				if (!empty($obj->fk_soc)) {
+					$socIds[(int) $obj->fk_soc] = (int) $obj->fk_soc;
+				}
+			}
+			$db->free($resPf);
+		}
+	}
+
+	// Supplier invoices attached to supplier payments
+	$suppInvByPay = array();
+	if (!empty($paySuppIds)) {
+		$sqlPff = "SELECT pff.fk_paiementfourn, pff.amount as payment_line_amount, pf2.datep as pay_date, pf2.num_paiement as pay_num, ";
+		$sqlPff .= "ff.rowid as facid, ff.ref, ff.ref_supplier, ff.libelle, ff.datef, ff.date_lim_reglement, ff.total_ht, ff.total_tva, ff.total_ttc, ff.fk_statut, ff.paye, ff.note_public, ff.fk_soc, ";
+		$sqlPff .= "s.nom as soc_name, s.phone as soc_phone, s.email as soc_email, ";
+		$sqlPff .= "COALESCE((SELECT SUM(pff2.amount) FROM ".MAIN_DB_PREFIX."paiementfourn_facturefourn as pff2 WHERE pff2.fk_facturefourn = ff.rowid), 0) as total_paid ";
+		$sqlPff .= "FROM ".MAIN_DB_PREFIX."paiementfourn_facturefourn as pff ";
+		$sqlPff .= "INNER JOIN ".MAIN_DB_PREFIX."facture_fourn as ff ON ff.rowid = pff.fk_facturefourn ";
+		$sqlPff .= "LEFT JOIN ".MAIN_DB_PREFIX."paiementfourn as pf2 ON pf2.rowid = pff.fk_paiementfourn ";
+		$sqlPff .= "LEFT JOIN ".MAIN_DB_PREFIX."societe as s ON s.rowid = ff.fk_soc ";
+		$sqlPff .= "WHERE pff.fk_paiementfourn IN (".$db->sanitize(implode(',', array_values($paySuppIds))).")";
+		$resPff = $db->query($sqlPff);
+		if ($resPff) {
+			while ($obj = $db->fetch_object($resPff)) {
+				$suppInvByPay[(int) $obj->fk_paiementfourn][] = $obj;
+				$suppFacIds[(int) $obj->facid] = (int) $obj->facid;
+				if (!empty($obj->fk_soc)) {
+					$socIds[(int) $obj->fk_soc] = (int) $obj->fk_soc;
+				}
+			}
+			$db->free($resPff);
+		}
+	}
+
+	// Various payments
+	$varById = array();
+	if (!empty($payVarIds)) {
+		$sqlPv = "SELECT rowid, ref, label, datep, amount FROM ".MAIN_DB_PREFIX."payment_various WHERE rowid IN (".$db->sanitize(implode(',', array_values($payVarIds))).")";
+		$resPv = $db->query($sqlPv);
+		if ($resPv) {
+			while ($obj = $db->fetch_object($resPv)) {
+				$varById[(int) $obj->rowid] = $obj;
+			}
+			$db->free($resPv);
+		}
+	}
+
+	// Batch load contacts linked directly to invoices (llx_element_contact) and fallback thirdparty contacts (llx_socpeople)
+	$contactsByElement = array();
+	if (!empty($custFacIds) || !empty($suppFacIds)) {
+		$ecConds = array();
+		if (!empty($custFacIds)) {
+			$ecConds[] = "(ctc.element = 'facture' AND ec.element_id IN (".$db->sanitize(implode(',', array_values($custFacIds)))."))";
+		}
+		if (!empty($suppFacIds)) {
+			$ecConds[] = "(ctc.element = 'invoice_supplier' AND ec.element_id IN (".$db->sanitize(implode(',', array_values($suppFacIds)))."))";
+		}
+		$sqlEc = "SELECT ec.element_id, ctc.element, ctc.libelle as role_label, sp.firstname, sp.lastname, sp.email, COALESCE(NULLIF(sp.phone,''), NULLIF(sp.phone_mobile,''), sp.phone_perso) as phone ";
+		$sqlEc .= "FROM ".MAIN_DB_PREFIX."element_contact as ec ";
+		$sqlEc .= "INNER JOIN ".MAIN_DB_PREFIX."c_type_contact as ctc ON ctc.rowid = ec.fk_c_type_contact ";
+		$sqlEc .= "INNER JOIN ".MAIN_DB_PREFIX."socpeople as sp ON sp.rowid = ec.fk_socpeople ";
+		$sqlEc .= "WHERE ".implode(' OR ', $ecConds);
+		$resEc = $db->query($sqlEc);
+		if ($resEc) {
+			while ($cobj = $db->fetch_object($resEc)) {
+				$ek = $cobj->element.'_'.((int) $cobj->element_id);
+				$contactsByElement[$ek][] = array(
+					'name' => trim($cobj->firstname.' '.$cobj->lastname),
+					'role' => (string) $cobj->role_label,
+					'phone' => (string) $cobj->phone,
+					'email' => (string) $cobj->email,
+				);
+			}
+			$db->free($resEc);
+		}
+	}
+	$contactsBySoc = array();
+	if (!empty($socIds)) {
+		$sqlSp = "SELECT fk_soc, firstname, lastname, email, COALESCE(NULLIF(phone,''), NULLIF(phone_mobile,''), phone_perso) as phone ";
+		$sqlSp .= "FROM ".MAIN_DB_PREFIX."socpeople ";
+		$sqlSp .= "WHERE fk_soc IN (".$db->sanitize(implode(',', array_values($socIds))).") AND statut = 1 ";
+		$sqlSp .= "ORDER BY rowid ASC";
+		$resSp = $db->query($sqlSp);
+		if ($resSp) {
+			while ($sp = $db->fetch_object($resSp)) {
+				$sid = (int) $sp->fk_soc;
+				if (!isset($contactsBySoc[$sid])) {
+					$contactsBySoc[$sid] = array();
+				}
+				if (count($contactsBySoc[$sid]) < 3) {
+					$contactsBySoc[$sid][] = array(
+						'name' => trim($sp->firstname.' '.$sp->lastname),
+						'role' => '',
+						'phone' => (string) $sp->phone,
+						'email' => (string) $sp->email,
+					);
+				}
+			}
+			$db->free($resSp);
+		}
+	}
+
+	foreach ($urlsByBank as $bid => $urlObjs) {
+		$entry = array('pieces' => array(), 'company_label' => '', 'company_id' => 0);
+		$seenPiece = array();
+		foreach ($urlObjs as $uobj) {
+			if ($uobj->type === 'company') {
+				$entry['company_label'] = (string) $uobj->label;
+				$entry['company_id'] = (int) $uobj->url_id;
+			} elseif ($uobj->type === 'payment' && !empty($custInvByPay[(int) $uobj->url_id])) {
+				foreach ($custInvByPay[(int) $uobj->url_id] as $inv) {
+					$k = 'facture_'.((int) $inv->facid);
+					if (isset($seenPiece[$k])) {
+						continue;
+					}
+					$seenPiece[$k] = true;
+					$st = ezcomptaGetInvoicePieceStatusInfo((int) $inv->fk_statut, (int) $inv->paye, $langs);
+					$totalPaid = (float) $inv->total_paid;
+					$remain = ((int) $inv->paye === 1) ? 0.0 : max(0.0, round((float) $inv->total_ttc - $totalPaid, 2));
+					$contacts = !empty($contactsByElement[$k]) ? $contactsByElement[$k] : (!empty($contactsBySoc[(int) $inv->fk_soc]) ? $contactsBySoc[(int) $inv->fk_soc] : array());
+					$tip = ezcomptaFormatPieceHoverTooltip(array(
+						'title' => $langs->trans("Invoice"),
+						'ref' => (string) $inv->ref,
+						'ext_ref' => !empty($inv->ref_client) ? (string) $inv->ref_client : '',
+						'ext_ref_label' => 'RefCustomer',
+						'status_label' => $st['label'],
+						'status_css' => $st['css'],
+						'soc_name' => (string) $inv->soc_name,
+						'soc_phone' => (string) $inv->soc_phone,
+						'soc_email' => (string) $inv->soc_email,
+						'contacts' => $contacts,
+						'datef' => !empty($inv->datef) ? $db->jdate($inv->datef) : 0,
+						'date_due' => !empty($inv->date_lim_reglement) ? $db->jdate($inv->date_lim_reglement) : 0,
+						'pay_date' => !empty($inv->pay_date) ? $db->jdate($inv->pay_date) : 0,
+						'pay_num' => (string) $inv->pay_num,
+						'total_ht' => (float) $inv->total_ht,
+						'total_tva' => (float) $inv->total_tva,
+						'total_ttc' => (float) $inv->total_ttc,
+						'payment_line_amount' => (float) $inv->payment_line_amount,
+						'total_paid' => $totalPaid,
+						'remain_to_pay' => $remain,
+						'note_public' => (string) $inv->note_public,
+					), $langs);
+					$entry['pieces'][] = array(
+						'ref' => (string) $inv->ref,
+						'url' => DOL_URL_ROOT.'/compta/facture/card.php?facid='.((int) $inv->facid),
+						'status_label' => $st['label'],
+						'status_css' => $st['css'],
+						'tooltip' => $tip,
+					);
+				}
+			} elseif ($uobj->type === 'payment_supplier' && !empty($suppInvByPay[(int) $uobj->url_id])) {
+				foreach ($suppInvByPay[(int) $uobj->url_id] as $inv) {
+					$k = 'invoice_supplier_'.((int) $inv->facid);
+					if (isset($seenPiece[$k])) {
+						continue;
+					}
+					$seenPiece[$k] = true;
+					$st = ezcomptaGetInvoicePieceStatusInfo((int) $inv->fk_statut, (int) $inv->paye, $langs);
+					$totalPaid = (float) $inv->total_paid;
+					$remain = ((int) $inv->paye === 1) ? 0.0 : max(0.0, round((float) $inv->total_ttc - $totalPaid, 2));
+					$contacts = !empty($contactsByElement[$k]) ? $contactsByElement[$k] : (!empty($contactsBySoc[(int) $inv->fk_soc]) ? $contactsBySoc[(int) $inv->fk_soc] : array());
+					$tip = ezcomptaFormatPieceHoverTooltip(array(
+						'title' => $langs->trans("SupplierInvoice"),
+						'ref' => (string) $inv->ref,
+						'ext_ref' => !empty($inv->ref_supplier) ? (string) $inv->ref_supplier : '',
+						'ext_ref_label' => 'RefSupplier',
+						'label' => !empty($inv->libelle) ? (string) $inv->libelle : '',
+						'status_label' => $st['label'],
+						'status_css' => $st['css'],
+						'soc_name' => (string) $inv->soc_name,
+						'soc_phone' => (string) $inv->soc_phone,
+						'soc_email' => (string) $inv->soc_email,
+						'contacts' => $contacts,
+						'datef' => !empty($inv->datef) ? $db->jdate($inv->datef) : 0,
+						'date_due' => !empty($inv->date_lim_reglement) ? $db->jdate($inv->date_lim_reglement) : 0,
+						'pay_date' => !empty($inv->pay_date) ? $db->jdate($inv->pay_date) : 0,
+						'pay_num' => (string) $inv->pay_num,
+						'total_ht' => (float) $inv->total_ht,
+						'total_tva' => (float) $inv->total_tva,
+						'total_ttc' => (float) $inv->total_ttc,
+						'payment_line_amount' => (float) $inv->payment_line_amount,
+						'total_paid' => $totalPaid,
+						'remain_to_pay' => $remain,
+						'note_public' => (string) $inv->note_public,
+					), $langs);
+					$entry['pieces'][] = array(
+						'ref' => (string) $inv->ref,
+						'url' => DOL_URL_ROOT.'/fourn/facture/card.php?facid='.((int) $inv->facid),
+						'status_label' => $st['label'],
+						'status_css' => $st['css'],
+						'tooltip' => $tip,
+					);
+				}
+			} elseif ($uobj->type === 'payment_various' && !empty($varById[(int) $uobj->url_id])) {
+				$pv = $varById[(int) $uobj->url_id];
+				$k = 'various_'.((int) $pv->rowid);
+				if (!isset($seenPiece[$k])) {
+					$seenPiece[$k] = true;
+					$refPv = !empty($pv->ref) ? (string) $pv->ref : '#'.((int) $pv->rowid);
+					$tip = ezcomptaFormatPieceHoverTooltip(array(
+						'title' => $langs->trans("VariousPayment"),
+						'ref' => $refPv,
+						'label' => (string) $pv->label,
+						'status_label' => $langs->trans("PieceStatusValidated"),
+						'status_css' => 'badge-status4',
+						'datef' => !empty($pv->datep) ? $db->jdate($pv->datep) : 0,
+						'total_ttc' => (float) $pv->amount,
+					), $langs);
+					$entry['pieces'][] = array(
+						'ref' => $refPv,
+						'url' => DOL_URL_ROOT.'/compta/bank/various_payment/card.php?id='.((int) $pv->rowid),
+						'status_label' => $langs->trans("PieceStatusValidated"),
+						'status_css' => 'badge-status4',
+						'tooltip' => $tip,
+					);
+				}
+			}
+		}
+		if (empty($entry['pieces'])) {
+			foreach ($urlObjs as $uobj) {
+				if ($uobj->type !== 'company' && !empty($uobj->url) && (int) $uobj->url_id > 0) {
+					$refGen = !empty($uobj->label) ? (string) $uobj->label : $uobj->type.' #'.((int) $uobj->url_id);
+					$entry['pieces'][] = array(
+						'ref' => $refGen,
+						'url' => DOL_URL_ROOT.$uobj->url.((int) $uobj->url_id),
+						'status_label' => $langs->trans("PieceStatusValidated"),
+						'status_css' => 'badge-info',
+						'tooltip' => dol_escape_htmltag($refGen),
+					);
+					break;
+				}
+			}
+		}
+		$result[$bid] = $entry;
+	}
+
+	return $result;
+}
+
+/**
+ * Compute confidence score (0..100), rule identifier, level and explanation for a statement/import pair.
+ *
+ * @param  stdClass  $srow  Locked statement line row
+ * @param  stdClass  $imp   Matched imported line row
+ * @param  Translate $langs Translate object
+ * @return array{score:int,rule:string,level:string,reason:string}
+ */
+function ezcomptaComputeControlConfidence($srow, $imp, Translate $langs)
+{
+	if ((int) $imp->rowid === (int) $srow->rowid) {
+		return array(
+			'score' => 100,
+			'rule' => 'direct',
+			'level' => 'high',
+			'reason' => $langs->transnoentities("MatchRuleDirectImport"),
+		);
+	}
+
+	$impAmt = isset($imp->amt_imp) ? (float) $imp->amt_imp : (float) $srow->amt_stmt;
+	$daysDiff = abs((int) round(($srow->bdate_ts - $imp->bdate_ts) / 86400));
+	$amtSame = (abs((float) $srow->amt_stmt - $impAmt) < 0.001);
+	$isoSame = ($srow->iso_ref !== '' && $imp->iso_ref !== '' && $srow->iso_ref === $imp->iso_ref);
+	$lblScore = (int) round(ezcomptaLabelSimilarityScore($srow->label, $imp->label));
+	$impRecOrig = isset($imp->record_type_origin) ? dol_strtoupper(trim((string) $imp->record_type_origin)) : '';
+
+	if ($impRecOrig === 'FROM_STATEMENT' && $amtSame && $daysDiff === 0) {
+		$score = 100;
+		$rule = 'from_statement';
+		$reason = $langs->transnoentities("MatchRuleFromStatement");
+	} elseif ($isoSame && $amtSame) {
+		$score = 100;
+		$rule = 'iso_ref';
+		$reason = $langs->transnoentities("MatchRuleIsoRef");
+	} elseif ($daysDiff === 0 && $amtSame) {
+		$score = (int) min(99, 90 + (int) round($lblScore * 0.09));
+		$rule = 'exact_date_amt';
+		$reason = $langs->transnoentities("MatchRuleExactDateAmt", (string) $lblScore);
+	} elseif ($amtSame) {
+		$score = (int) max(68, min(89, 85 - ($daysDiff * 5) + (int) round($lblScore * 0.09)));
+		$rule = 'near_date_amt';
+		$reason = $langs->transnoentities("MatchRuleNearDateAmt", (string) $daysDiff, (string) $lblScore);
+	} else {
+		$score = (int) max(20, min(64, (int) round($lblScore * 0.65) - ($daysDiff * 5)));
+		$rule = 'label_diff';
+		$reason = $langs->transnoentities("MatchRuleLabelDiff", (string) $daysDiff, (string) $lblScore);
+	}
+
+	$level = ($score >= 90) ? 'high' : (($score >= 70) ? 'medium' : 'low');
+
+	return array(
+		'score' => $score,
+		'rule' => $rule,
+		'level' => $level,
+		'reason' => $reason,
+	);
+}
+
+/**
+ * Persist manual equality validations using Dolibarr standard llx_element_element table.
+ *
+ * @param  DoliDB                              $db    Database handler
+ * @param  User                                $user  Validating user (unused in element_element schema, kept for signature consistency)
+ * @param  array<int,array<string,int|string>> $items List of validated statement/import pairs
+ * @return int                                       Number of saved links, or -1 on error
+ */
+function ezcomptaSaveControlEqualityValidation(DoliDB $db, User $user, array $items)
+{
+	if (empty($items)) {
+		return 0;
+	}
+
+	$db->begin();
+	$saved = 0;
+
+	foreach ($items as $it) {
+		$stmtId = (int) $it['stmt_id'];
+		$impId = (int) $it['imp_id'];
+		if ($stmtId <= 0 || $impId <= 0) {
+			continue;
+		}
+		$sqlDel = "DELETE FROM ".MAIN_DB_PREFIX."element_element ";
+		$sqlDel .= "WHERE fk_source = ".$stmtId." ";
+		$sqlDel .= "AND sourcetype = 'bank_import' ";
+		$sqlDel .= "AND targettype = 'bank_import' ";
+		$sqlDel .= "AND relationtype = 'control_equal'";
+		if (!$db->query($sqlDel)) {
+			$db->rollback();
+			return -1;
+		}
+
+		$sqlIns = "INSERT INTO ".MAIN_DB_PREFIX."element_element (fk_source, sourcetype, fk_target, targettype, relationtype) VALUES (";
+		$sqlIns .= $stmtId.", 'bank_import', ".$impId.", 'bank_import', 'control_equal')";
+		if (!$db->query($sqlIns)) {
+			$db->rollback();
+			return -1;
+		}
+		$saved++;
+	}
+
+	$db->commit();
+	return $saved;
+}
+
+/**
+ * Remove manual equality validations from Dolibarr standard llx_element_element table.
+ *
+ * @param  DoliDB     $db      Database handler
+ * @param  array<int> $stmtIds Statement line IDs
+ * @return int                 Affected rows or -1 on error
+ */
+function ezcomptaRemoveControlEqualityValidation(DoliDB $db, array $stmtIds)
+{
+	$stmtIds = array_values(array_unique(array_filter(array_map('intval', $stmtIds), function ($v) {
+		return $v > 0;
+	})));
+	if (empty($stmtIds)) {
+		return 0;
+	}
+
+	$sql = "DELETE FROM ".MAIN_DB_PREFIX."element_element ";
+	$sql .= "WHERE sourcetype = 'bank_import' ";
+	$sql .= "AND targettype = 'bank_import' ";
+	$sql .= "AND relationtype = 'control_equal' ";
+	$sql .= "AND fk_source IN (".$db->sanitize(implode(',', $stmtIds)).")";
+	$resql = $db->query($sql);
+	return $resql ? (int) $db->affected_rows($resql) : -1;
+}
+
+/**
+ * Create standalone imported lines in llx_bank_import copied from locked statement lines
+ * and link each created import line to its statement line in llx_element_element (100% confidence).
+ *
+ * @param  DoliDB     $db      Database handler
+ * @param  User       $user    User creating the import lines
+ * @param  array<int> $stmtIds Locked statement line rowids (in llx_bank_import)
+ * @return int                 Number of created import lines, or -1 on error
+ */
+function ezcomptaCreateImportsFromLockedStatements(DoliDB $db, User $user, array $stmtIds)
+{
+	require_once DOL_DOCUMENT_ROOT.'/custom/ezcompta/class/bankrecord.class.php';
+	require_once DOL_DOCUMENT_ROOT.'/custom/ezcompta/class/bankrecordline.class.php';
+
+	$stmtIds = array_values(array_unique(array_filter(array_map('intval', $stmtIds), function ($v) {
+		return $v > 0;
+	})));
+	if (empty($stmtIds)) {
+		return 0;
+	}
+
+	$sql = "SELECT bi.* FROM ".MAIN_DB_PREFIX."bank_import as bi ";
+	$sql .= "INNER JOIN ".MAIN_DB_PREFIX."bank_record as br ON br.rowid = bi.fk_bank_record_statement ";
+	$sql .= "WHERE bi.rowid IN (".$db->sanitize(implode(',', $stmtIds)).") ";
+	$sql .= "AND bi.deleted_date IS NULL ";
+	$sql .= "AND br.status = ".((int) BankRecord::STATUS_LOCKED)." ";
+	$sql .= "AND br.entity IN (".getEntity('bank_record').")";
+	$resql = $db->query($sql);
+	if (!$resql) {
+		return -1;
+	}
+
+	$srcRows = array();
+	while ($obj = $db->fetch_object($resql)) {
+		$srcRows[] = $obj;
+	}
+	$db->free($resql);
+
+	if (empty($srcRows)) {
+		return 0;
+	}
+
+	$batchKey = dol_print_date(dol_now(), '%Y%m%d%H%M%S');
+	$db->begin();
+	$created = 0;
+	$linksToSave = array();
+
+	foreach ($srcRows as $src) {
+		$srcLine = new BankRecordLine($db);
+		$srcLine->hydrateFromObject($src);
+
+		$impLine = new BankRecordLine($db);
+		$impLine->fk_bank_record_import = null;
+		$impLine->fk_bank_record_statement = null;
+		$impLine->id_account = (int) $srcLine->id_account;
+		$impLine->fitid = $srcLine->fitid;
+		$impLine->record_type = ($srcLine->amount < 0) ? 'DEBIT' : 'CREDIT';
+		$impLine->record_type_origin = 'FROM_STATEMENT';
+		$impLine->label = $srcLine->label;
+		$impLine->label_origin = !empty($srcLine->label_origin) ? $srcLine->label_origin : $srcLine->label;
+		$impLine->comment = $srcLine->comment;
+		$impLine->note = $srcLine->note;
+		$impLine->end_to_end_id = $srcLine->end_to_end_id;
+		$impLine->acct_svcr_ref = $srcLine->acct_svcr_ref;
+		$impLine->mandate_id = $srcLine->mandate_id;
+		$impLine->check_number = $srcLine->check_number;
+		$impLine->counterparty_name = $srcLine->counterparty_name;
+		$impLine->counterparty_iban = $srcLine->counterparty_iban;
+		$impLine->counterparty_bic = $srcLine->counterparty_bic;
+		$impLine->remittance_structured = $srcLine->remittance_structured;
+		$impLine->bank_tx_code = $srcLine->bank_tx_code;
+		$impLine->proprietary_code = $srcLine->proprietary_code;
+		$impLine->bdate = $srcLine->bdate;
+		$impLine->vdate = $srcLine->vdate;
+		$impLine->original_amount = ($srcLine->original_amount !== null) ? $srcLine->original_amount : $srcLine->amount;
+		$impLine->original_currency = !empty($srcLine->original_currency) ? $srcLine->original_currency : 'EUR';
+		$impLine->amount_debit = abs((float) $srcLine->amount_debit);
+		$impLine->amount_credit = abs((float) $srcLine->amount_credit);
+		$impLine->amount = $srcLine->amount;
+		$impLine->charges_amount = $srcLine->charges_amount;
+		$impLine->fk_soc = $srcLine->fk_soc;
+		$impLine->fk_bank = $srcLine->fk_bank;
+		$impLine->status = BankRecordLine::STATUS_IMPORTED;
+		$impLine->import_key = $batchKey;
+
+		$newId = $impLine->create($user, 1);
+		if ($newId <= 0) {
+			$db->rollback();
+			return -1;
+		}
+		$linksToSave[] = array(
+			'stmt_id' => (int) $src->rowid,
+			'imp_id' => (int) $newId,
+			'score' => 100,
+			'rule' => 'from_statement',
+		);
+		$created++;
+	}
+
+	if (!empty($linksToSave)) {
+		$resLink = ezcomptaSaveControlEqualityValidation($db, $user, $linksToSave);
+		if ($resLink < 0) {
+			$db->rollback();
+			return -1;
+		}
+	}
+
+	$db->commit();
+	return $created;
+}
+
+/**
+ * Build control rows starting from locked bank statements (llx_bank_record.status = 3),
+ * matching 1-to-1 against imported lines (llx_bank_import) and Dolibarr bank entries (llx_bank).
+ *
+ * @param  DoliDB              $db      Database handler
+ * @param  Translate           $langs   Translate object
+ * @param  array<string,mixed> $filters Optional pre-query filters
+ * @return array{rows:array<int,stdClass>,summary:array<string,int|float>}
+ */
+function ezcomptaBuildLockedControlRows(DoliDB $db, Translate $langs, array $filters = array())
+{
+	require_once DOL_DOCUMENT_ROOT.'/custom/ezcompta/class/bankrecord.class.php';
+
+	$sql = "SELECT bi.rowid, bi.id_account, bi.fk_bank_record_statement, bi.fk_bank_record_import, bi.fitid, bi.end_to_end_id, bi.acct_svcr_ref, bi.check_number, ";
+	$sql .= "bi.record_type, bi.record_type_origin, bi.bank_tx_code, bi.label, bi.note, bi.counterparty_name, bi.bdate, bi.vdate, bi.date_scraped, ";
+	$sql .= "bi.amount_debit, bi.amount_credit, bi.original_amount, bi.fk_bank, bi.status, bi.import_key, bi.datas, ";
+	$sql .= "br.ref as stmt_ref, br.ref_ext as stmt_ref_ext, br.dt_from as stmt_dt_from, br.dt_to as stmt_dt_to ";
+	$sql .= "FROM ".MAIN_DB_PREFIX."bank_import as bi ";
+	$sql .= "INNER JOIN ".MAIN_DB_PREFIX."bank_record as br ON br.rowid = bi.fk_bank_record_statement ";
+	$sql .= "WHERE bi.deleted_date IS NULL ";
+	$sql .= "AND br.status = ".((int) BankRecord::STATUS_LOCKED)." ";
+	$sql .= "AND br.entity IN (".getEntity('bank_record').") ";
+
+	if (!empty($filters['search_account']) && (int) $filters['search_account'] > 0) {
+		$sql .= "AND bi.id_account = ".((int) $filters['search_account'])." ";
+	}
+	if (!empty($filters['search_stmt_ref'])) {
+		$sql .= natural_search('br.ref', (string) $filters['search_stmt_ref']);
+	}
+	if (!empty($filters['search_date_start'])) {
+		$sql .= "AND bi.bdate >= '".dol_print_date((int) $filters['search_date_start'], '%Y-%m-%d')."' ";
+	}
+	if (!empty($filters['search_date_end'])) {
+		$sql .= "AND bi.bdate <= '".dol_print_date((int) $filters['search_date_end'], '%Y-%m-%d')."' ";
+	}
+	$sql .= "ORDER BY bi.bdate DESC, bi.rowid DESC";
+
+	$stmtRows = array();
+	$stmtIds = array();
+	$accountIds = array();
+	$explicitBankIds = array();
+	$minTs = null;
+	$maxTs = null;
+
+	$resql = $db->query($sql);
+	if ($resql) {
+		while ($obj = $db->fetch_object($resql)) {
+			$obj->bdate_ts = !empty($obj->bdate) ? $db->jdate($obj->bdate) : 0;
+			$obj->amt_stmt = ezcomptaSignedImportAmount($obj);
+			$obj->iso_ref = ezcomptaLineIsoRef($obj);
+			$obj->origin_info = ezcomptaGetBankLineOriginInfo($obj, $langs);
+			$obj->is_self_import = ezcomptaIsImportedLineObject($obj);
+			$stmtRows[] = $obj;
+			$stmtIds[(int) $obj->rowid] = (int) $obj->rowid;
+
+			$accountIds[(int) $obj->id_account] = (int) $obj->id_account;
+			if (!empty($obj->fk_bank) && (int) $obj->fk_bank > 0) {
+				$explicitBankIds[(int) $obj->fk_bank] = (int) $obj->fk_bank;
+			}
+			if ($obj->bdate_ts > 0) {
+				if ($minTs === null || $obj->bdate_ts < $minTs) {
+					$minTs = $obj->bdate_ts;
+				}
+				if ($maxTs === null || $obj->bdate_ts > $maxTs) {
+					$maxTs = $obj->bdate_ts;
+				}
+			}
+		}
+		$db->free($resql);
+	}
+
+	// Batch load persisted manual equality validations from Dolibarr standard llx_element_element
+	$manualCtrlByStmtId = array();
+	$forcedImpIds = array();
+	if (!empty($stmtIds)) {
+		$sqlCtrl = "SELECT ee.fk_source as fk_statement_line, ee.fk_target as fk_import_line, ee.relationtype ";
+		$sqlCtrl .= "FROM ".MAIN_DB_PREFIX."element_element as ee ";
+		$sqlCtrl .= "WHERE ee.sourcetype = 'bank_import' ";
+		$sqlCtrl .= "AND ee.targettype = 'bank_import' ";
+		$sqlCtrl .= "AND ee.relationtype = 'control_equal' ";
+		$sqlCtrl .= "AND ee.fk_source IN (".$db->sanitize(implode(',', array_values($stmtIds))).")";
+		$resCtrl = $db->query($sqlCtrl);
+		if ($resCtrl) {
+			while ($cobj = $db->fetch_object($resCtrl)) {
+				$cobj->status = 1;
+				$manualCtrlByStmtId[(int) $cobj->fk_statement_line] = $cobj;
+				if (!empty($cobj->fk_import_line) && (int) $cobj->fk_import_line > 0) {
+					$forcedImpIds[(int) $cobj->fk_import_line] = (int) $cobj->fk_import_line;
+				}
+			}
+			$db->free($resCtrl);
+		}
+	}
+
+	// Batch load candidate imported lines from llx_bank_import
+	$impCandidates = array();
+	if (!empty($stmtRows) && !empty($accountIds)) {
+		$minDateSql = dol_print_date(($minTs ? $minTs - (7 * 86400) : dol_now()), '%Y-%m-%d');
+		$maxDateSql = dol_print_date(($maxTs ? $maxTs + (7 * 86400) : dol_now()), '%Y-%m-%d');
+		$sqlImp = "SELECT imp.rowid, imp.id_account, imp.fk_bank_record_statement, imp.fk_bank_record_import, imp.fitid, imp.end_to_end_id, imp.acct_svcr_ref, imp.check_number, ";
+		$sqlImp .= "imp.record_type, imp.record_type_origin, imp.bank_tx_code, imp.label, imp.note, imp.counterparty_name, imp.bdate, imp.vdate, imp.date_scraped, ";
+		$sqlImp .= "imp.amount_debit, imp.amount_credit, imp.original_amount, imp.fk_bank, imp.status, imp.import_key, imp.datas ";
+		$sqlImp .= "FROM ".MAIN_DB_PREFIX."bank_import as imp ";
+		$sqlImp .= "WHERE imp.deleted_date IS NULL ";
+		$sqlImp .= "AND ((".ezcomptaGetImportedBankLineSqlCondition('imp')." ";
+		$sqlImp .= "AND imp.id_account IN (".$db->sanitize(implode(',', array_values($accountIds))).") ";
+		$sqlImp .= "AND imp.bdate >= '".$db->escape($minDateSql)."' AND imp.bdate <= '".$db->escape($maxDateSql)."')";
+		if (!empty($forcedImpIds)) {
+			$sqlImp .= " OR imp.rowid IN (".$db->sanitize(implode(',', array_values($forcedImpIds))).")";
+		}
+		$sqlImp .= ") ORDER BY imp.bdate ASC, imp.rowid ASC";
+		$resImp = $db->query($sqlImp);
+		if ($resImp) {
+			while ($imp = $db->fetch_object($resImp)) {
+				$imp->bdate_ts = !empty($imp->bdate) ? $db->jdate($imp->bdate) : 0;
+				$imp->amt_imp = ezcomptaSignedImportAmount($imp);
+				$imp->iso_ref = ezcomptaLineIsoRef($imp);
+				$imp->origin_info = ezcomptaGetBankLineOriginInfo($imp, $langs);
+				$impCandidates[(int) $imp->rowid] = $imp;
+				if (!empty($imp->fk_bank) && (int) $imp->fk_bank > 0) {
+					$explicitBankIds[(int) $imp->fk_bank] = (int) $imp->fk_bank;
+				}
+			}
+			$db->free($resImp);
+		}
+	}
+
+	// Pass-based 1-to-1 greedy matching: locked statement lines -> imported lines
+	$usedImpIds = array();
+	$matchedImpByStmtRow = array();
+
+	// Priority 0a: Persisted manual validations lock in their exact fk_import_line first
+	foreach ($stmtRows as $idx => $srow) {
+		$sid = (int) $srow->rowid;
+		if (!empty($manualCtrlByStmtId[$sid]) && (int) $manualCtrlByStmtId[$sid]->status === 1) {
+			$fid = (int) $manualCtrlByStmtId[$sid]->fk_import_line;
+			if ($fid === $sid) {
+				$matchedImpByStmtRow[$idx] = $srow;
+				$usedImpIds[$sid] = true;
+			} elseif ($fid > 0 && isset($impCandidates[$fid]) && !isset($usedImpIds[$fid])) {
+				$matchedImpByStmtRow[$idx] = $impCandidates[$fid];
+				$usedImpIds[$fid] = true;
+			}
+		}
+	}
+
+	// Priority 0b: Mark lines that are already the imported record directly attached to the statement
+	foreach ($stmtRows as $idx => $srow) {
+		if (isset($matchedImpByStmtRow[$idx])) {
+			continue;
+		}
+		if ($srow->is_self_import && !isset($usedImpIds[(int) $srow->rowid])) {
+			$matchedImpByStmtRow[$idx] = $srow;
+			$usedImpIds[(int) $srow->rowid] = true;
+		}
+	}
+
+	// Run 3 matching passes for manual statement lines against standalone imported lines
+	for ($pass = 1; $pass <= 3; $pass++) {
+		$pairs = array();
+		foreach ($stmtRows as $idx => $srow) {
+			if (isset($matchedImpByStmtRow[$idx])) {
+				continue;
+			}
+			$sDate = dol_print_date($srow->bdate_ts, '%Y-%m-%d');
+			foreach ($impCandidates as $impId => $imp) {
+				if (isset($usedImpIds[$impId]) || (int) $imp->id_account !== (int) $srow->id_account) {
+					continue;
+				}
+				if (!empty($imp->fk_bank_record_statement) && (int) $imp->fk_bank_record_statement !== (int) $srow->fk_bank_record_statement) {
+					continue;
+				}
+				$daysDiff = abs((int) round(($srow->bdate_ts - $imp->bdate_ts) / 86400));
+				$amtSame = (abs($srow->amt_stmt - $imp->amt_imp) < 0.001);
+				$isoSame = ($srow->iso_ref !== '' && $imp->iso_ref !== '' && $srow->iso_ref === $imp->iso_ref);
+				$lblScore = ezcomptaLabelSimilarityScore($srow->label, $imp->label);
+
+				$ok = false;
+				$score = 0.0;
+				if ($pass === 1) {
+					$sameDay = ($sDate === dol_print_date($imp->bdate_ts, '%Y-%m-%d'));
+					if ($isoSame || ($sameDay && $amtSame)) {
+						$ok = true;
+						$score = ($isoSame ? 10000.0 : 0.0) + ($amtSame ? 2000.0 : 0.0) + $lblScore;
+					}
+				} elseif ($pass === 2) {
+					if ($daysDiff <= 3 && $amtSame) {
+						$ok = true;
+						$score = ((10 - $daysDiff) * 500.0) + $lblScore;
+					}
+				} elseif ($pass === 3) {
+					$sameSign = (($srow->amt_stmt >= 0 && $imp->amt_imp >= 0) || ($srow->amt_stmt < 0 && $imp->amt_imp < 0));
+					if ($daysDiff <= 1 && $sameSign && $lblScore >= 45.0) {
+						$ok = true;
+						$score = ($lblScore * 10.0) - $daysDiff;
+					}
+				}
+				if ($ok) {
+					$pairs[] = array('idx' => $idx, 'imp_id' => $impId, 'score' => $score);
+				}
+			}
+		}
+		usort($pairs, function ($a, $b) {
+			return $b['score'] <=> $a['score'];
+		});
+		foreach ($pairs as $p) {
+			if (!isset($matchedImpByStmtRow[$p['idx']]) && !isset($usedImpIds[$p['imp_id']])) {
+				$matchedImpByStmtRow[$p['idx']] = $impCandidates[$p['imp_id']];
+				$usedImpIds[$p['imp_id']] = true;
+			}
+		}
+	}
+
+	// Batch load Dolibarr llx_bank entries
+	$bankEntries = array();
+	if (!empty($stmtRows) && !empty($accountIds)) {
+		$minDateSql = dol_print_date(($minTs ? $minTs - (7 * 86400) : dol_now()), '%Y-%m-%d');
+		$maxDateSql = dol_print_date(($maxTs ? $maxTs + (7 * 86400) : dol_now()), '%Y-%m-%d');
+		$sqlBank = "SELECT b.rowid, b.fk_account, b.dateo, b.datev, b.label, b.amount, b.rappro, b.num_releve";
+		$sqlBank .= " FROM ".MAIN_DB_PREFIX."bank as b";
+		$sqlBank .= " WHERE (b.fk_account IN (".$db->sanitize(implode(',', array_values($accountIds))).")";
+		$sqlBank .= " AND b.dateo >= '".$db->escape($minDateSql)."' AND b.dateo <= '".$db->escape($maxDateSql)."')";
+		if (!empty($explicitBankIds)) {
+			$sqlBank .= " OR b.rowid IN (".$db->sanitize(implode(',', array_values($explicitBankIds))).")";
+		}
+		$sqlBank .= " ORDER BY b.dateo ASC, b.rowid ASC";
+		$resBank = $db->query($sqlBank);
+		if ($resBank) {
+			while ($b = $db->fetch_object($resBank)) {
+				$b->dateo_ts = !empty($b->dateo) ? $db->jdate($b->dateo) : 0;
+				$b->amount_num = (float) $b->amount;
+				$bankEntries[(int) $b->rowid] = $b;
+			}
+			$db->free($resBank);
+		}
+	}
+
+	// Preload linked company/document data for all candidate llx_bank rows so label matching can use company name
+	$docsByBankId = ezcomptaLoadBatchLinkedDocuments($db, array_keys($bankEntries), $langs);
+
+	// 1-to-1 greedy matching: locked statement lines -> Dolibarr llx_bank
+	$usedBankIds = array();
+	$matchedBankByStmtRow = array();
+	foreach ($stmtRows as $idx => $srow) {
+		$imp = isset($matchedImpByStmtRow[$idx]) ? $matchedImpByStmtRow[$idx] : null;
+		$directBankId = !empty($srow->fk_bank) ? (int) $srow->fk_bank : (($imp && !empty($imp->fk_bank)) ? (int) $imp->fk_bank : 0);
+		if ($directBankId > 0 && isset($bankEntries[$directBankId]) && !isset($usedBankIds[$directBankId])) {
+			$matchedBankByStmtRow[$idx] = $bankEntries[$directBankId];
+			$usedBankIds[$directBankId] = true;
+		}
+	}
+	$bankPairs = array();
+	foreach ($stmtRows as $idx => $srow) {
+		if (isset($matchedBankByStmtRow[$idx])) {
+			continue;
+		}
+		foreach ($bankEntries as $bid => $bobj) {
+			if (isset($usedBankIds[$bid]) || (int) $bobj->fk_account !== (int) $srow->id_account) {
+				continue;
+			}
+			if (abs($srow->amt_stmt - $bobj->amount_num) >= 0.001) {
+				continue;
+			}
+			$daysDiff = abs((int) round(($srow->bdate_ts - $bobj->dateo_ts) / 86400));
+			if ($daysDiff > 5) {
+				continue;
+			}
+			$compScore = 0.0;
+			if (!empty($docsByBankId[$bid]['company_label'])) {
+				$compScore = ezcomptaLabelSimilarityScore($srow->label, $docsByBankId[$bid]['company_label']);
+			}
+			$lblScore = max(ezcomptaLabelSimilarityScore($srow->label, $bobj->label), $compScore);
+			$score = ((10 - $daysDiff) * 500.0) + $lblScore;
+			$bankPairs[] = array('idx' => $idx, 'bid' => $bid, 'score' => $score);
+		}
+	}
+	usort($bankPairs, function ($a, $b) {
+		return $b['score'] <=> $a['score'];
+	});
+	foreach ($bankPairs as $bp) {
+		if (!isset($matchedBankByStmtRow[$bp['idx']]) && !isset($usedBankIds[$bp['bid']])) {
+			$matchedBankByStmtRow[$bp['idx']] = $bankEntries[$bp['bid']];
+			$usedBankIds[$bp['bid']] = true;
+		}
+	}
+
+	// Build final unified rows and summary counters
+	$summary = array(
+		'total' => 0,
+		'equal' => 0,
+		'diff' => 0,
+		'missing' => 0,
+		'validated_manual' => 0,
+		'reconciled' => 0,
+		'bank_found' => 0,
+		'unreconciled' => 0,
+		'sum_stmt_credit' => 0.0,
+		'sum_stmt_debit' => 0.0,
+		'sum_imp_credit' => 0.0,
+		'sum_imp_debit' => 0.0,
+	);
+	$rows = array();
+	foreach ($stmtRows as $idx => $srow) {
+		$imp = isset($matchedImpByStmtRow[$idx]) ? $matchedImpByStmtRow[$idx] : null;
+		$bank = isset($matchedBankByStmtRow[$idx]) ? $matchedBankByStmtRow[$idx] : null;
+		$docInfo = ($bank && isset($docsByBankId[(int) $bank->rowid])) ? $docsByBankId[(int) $bank->rowid] : null;
+		$ctrlObj = isset($manualCtrlByStmtId[(int) $srow->rowid]) ? $manualCtrlByStmtId[(int) $srow->rowid] : null;
+
+		$row = new stdClass();
+		$row->rowid = (int) $srow->rowid;
+		$row->fk_bank_record_statement = (int) $srow->fk_bank_record_statement;
+		$row->stmt_ref = (string) $srow->stmt_ref;
+		$row->stmt_ref_ext = (string) $srow->stmt_ref_ext;
+		$row->id_account = (int) $srow->id_account;
+		$row->bdate_ts = (int) $srow->bdate_ts;
+		$row->label = (string) $srow->label;
+		$row->origin_info = $srow->origin_info;
+		$row->origin_badge_html = ezcomptaGetBankLineOriginBadgeHtml($srow, $langs);
+		$row->iso_ref = $srow->iso_ref;
+		$row->amt_stmt = (float) $srow->amt_stmt;
+
+		if ($imp !== null) {
+			$row->imp_id = (int) $imp->rowid;
+			$row->imp_bdate_ts = (int) $imp->bdate_ts;
+			$row->imp_label = (string) $imp->label;
+			$row->imp_iso_ref = (string) $imp->iso_ref;
+			$row->imp_origin_info = $imp->origin_info;
+			$row->imp_origin_badge_html = ($imp->rowid !== $srow->rowid) ? ezcomptaGetBankLineOriginBadgeHtml($imp, $langs) : '';
+			$row->amt_imp = ($srow->is_self_import || (int) $imp->rowid === (int) $srow->rowid || !isset($imp->amt_imp)) ? (float) $srow->amt_stmt : (float) $imp->amt_imp;
+			$row->diff_amount = (float) round($row->amt_stmt - $row->amt_imp, 2);
+			$row->match_status = (abs($row->diff_amount) < 0.001) ? 'equal' : 'diff';
+			if ($row->iso_ref === '' && $row->imp_iso_ref !== '') {
+				$row->iso_ref = $row->imp_iso_ref;
+			}
+			$confInfo = ezcomptaComputeControlConfidence($srow, $imp, $langs);
+			$row->confidence_score = $confInfo['score'];
+			$row->confidence_level = $confInfo['level'];
+			$row->confidence_reason = $confInfo['reason'];
+			$row->match_rule = $confInfo['rule'];
+		} else {
+			$row->imp_id = 0;
+			$row->imp_bdate_ts = 0;
+			$row->imp_label = '';
+			$row->imp_iso_ref = '';
+			$row->imp_origin_info = null;
+			$row->imp_origin_badge_html = '';
+			$row->amt_imp = null;
+			$row->diff_amount = null;
+			$row->match_status = 'missing';
+			$row->confidence_score = 0;
+			$row->confidence_level = 'low';
+			$row->confidence_reason = $langs->transnoentities("EqualityMissingImport");
+			$row->match_rule = '';
+		}
+
+		$row->control_validated = ($ctrlObj !== null && (int) $ctrlObj->status === 1 && $row->imp_id > 0);
+		$row->control_date_valid = 0;
+		$row->control_user_name = '';
+
+		$row->bank_id = $bank ? (int) $bank->rowid : 0;
+		$row->bank_rappro = $bank ? (int) $bank->rappro : 0;
+		$row->bank_num_releve = $bank ? (string) $bank->num_releve : '';
+		$row->pieces = ($docInfo && !empty($docInfo['pieces'])) ? $docInfo['pieces'] : array();
+		$row->company_label = ($docInfo && !empty($docInfo['company_label'])) ? $docInfo['company_label'] : '';
+		$row->company_id = ($docInfo && !empty($docInfo['company_id'])) ? (int) $docInfo['company_id'] : 0;
+
+		if ($row->bank_id > 0 && $row->bank_rappro === 1) {
+			$row->reconcil_status = 'reconciled';
+		} elseif ($row->bank_id > 0) {
+			$row->reconcil_status = 'linked';
+		} else {
+			$row->reconcil_status = 'unreconciled';
+		}
+
+		$summary['total']++;
+		if ($row->amt_stmt >= 0) {
+			$summary['sum_stmt_credit'] += $row->amt_stmt;
+		} else {
+			$summary['sum_stmt_debit'] += abs($row->amt_stmt);
+		}
+		if ($row->amt_imp !== null) {
+			if ($row->amt_imp >= 0) {
+				$summary['sum_imp_credit'] += $row->amt_imp;
+			} else {
+				$summary['sum_imp_debit'] += abs($row->amt_imp);
+			}
+		}
+		if ($row->match_status === 'equal') {
+			$summary['equal']++;
+		} elseif ($row->match_status === 'diff') {
+			$summary['diff']++;
+		} else {
+			$summary['missing']++;
+		}
+		if ($row->control_validated) {
+			$summary['validated_manual']++;
+		}
+		if ($row->reconcil_status === 'reconciled') {
+			$summary['reconciled']++;
+		} elseif ($row->reconcil_status === 'linked') {
+			$summary['bank_found']++;
+		} else {
+			$summary['unreconciled']++;
+		}
+
+		$rows[] = $row;
+	}
+
+	return array('rows' => $rows, 'summary' => $summary);
 }

@@ -71,6 +71,10 @@ require_once DOL_DOCUMENT_ROOT.'/core/lib/date.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/files.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/compta/bank/class/account.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.formfile.class.php';
+if (isModEnabled('category')) {
+	require_once DOL_DOCUMENT_ROOT.'/categories/class/categorie.class.php';
+	require_once DOL_DOCUMENT_ROOT.'/core/class/html.formcategory.class.php';
+}
 dol_include_once('/ezcompta/class/bankrecord.class.php');
 dol_include_once('/ezcompta/lib/ezcompta.lib.php');
 dol_include_once('/ezcompta/lib/ezcompta_bankstatement.lib.php');
@@ -80,7 +84,7 @@ if (!$user->hasRight('ezcompta', 'bankrecord', 'read')) {
 	accessforbidden();
 }
 
-$langs->loadLangs(array("banks", "bills", "compta", "ezcompta@ezcompta", "other"));
+$langs->loadLangs(array("banks", "bills", "categories", "compta", "ezcompta@ezcompta", "other"));
 
 $action = GETPOST('action', 'aZ09');
 $massaction = GETPOST('massaction', 'alpha');
@@ -102,6 +106,17 @@ $search_total_credit = GETPOST('search_total_credit', 'alpha');
 $search_nb_operations = GETPOST('search_nb_operations', 'alpha');
 $search_gap = GETPOST('search_gap', 'alpha');
 $search_pdf = GETPOST('search_pdf', 'alpha');
+$search_category_array = array();
+$searchCategoryBankrecordOperator = 0;
+if (isModEnabled('category')) {
+	$search_category_array = GETPOST('search_category_bankrecord_list', 'array:int');
+	if (empty($search_category_array) && GETPOSTINT('search_category_bankrecord') > 0) {
+		$search_category_array = array(GETPOSTINT('search_category_bankrecord'));
+	}
+	if (GETPOSTISSET('formfilteraction')) {
+		$searchCategoryBankrecordOperator = GETPOSTINT('search_category_bankrecord_operator');
+	}
+}
 
 $limit = GETPOSTINT('limit') ? GETPOSTINT('limit') : $conf->liste_limit;
 $sortfield = GETPOST('sortfield', 'aZ09comma');
@@ -120,6 +135,7 @@ if (empty($sortorder)) {
 
 $can_delete = $user->hasRight('ezcompta', 'bankrecord', 'delete');
 $can_validate = $user->hasRight('ezcompta', 'bankrecord', 'validate');
+$can_lock = $user->hasRight('ezcompta', 'bankrecord', 'lock');
 $can_edit = $user->hasRight('ezcompta', 'bankrecord', 'write');
 
 $object = new BankRecord($db);
@@ -138,6 +154,7 @@ $arrayfields = array(
 	't.nb_operations'   => array('label' => $langs->trans("NbOfOperations"), 'checked' => '1', 'position' => 90),
 	'gap'               => array('label' => $langs->trans("BalanceGap"), 'checked' => '1', 'position' => 100),
 	'pdf'               => array('label' => $langs->trans("CertifiedPDF"), 'checked' => '1', 'position' => 110),
+	'categories'        => array('label' => $langs->trans("Categories"), 'checked' => '1', 'enabled' => isModEnabled('category') ? '1' : '0', 'position' => 115),
 	't.status'          => array('label' => $langs->trans("Status"), 'checked' => '1', 'position' => 120),
 );
 $arrayfields = dol_sort_array($arrayfields, 'position');
@@ -172,6 +189,8 @@ if (GETPOST('button_removefilter_x', 'alpha') || GETPOST('button_removefilter.x'
 	$search_nb_operations = '';
 	$search_gap = '';
 	$search_pdf = '';
+	$search_category_array = array();
+	$searchCategoryBankrecordOperator = 0;
 	$toselect = array();
 }
 
@@ -180,32 +199,55 @@ if ($action == 'delete' && $confirm == 'yes' && $can_delete && GETPOSTINT('recor
 	$record_id = GETPOSTINT('record_id');
 	$record = new BankRecord($db);
 	if ($record->fetch($record_id) > 0) {
-		$record->delete($user);
-		setEventMessages($langs->trans("RecordDeleted"), null, 'mesgs');
+		$resDel = $record->delete($user);
+		if ($resDel > 0) {
+			setEventMessages($langs->trans("RecordDeleted"), null, 'mesgs');
+		} else {
+			setEventMessages($record->error, $record->errors, 'errors');
+		}
 	}
 	header("Location: ".$_SERVER["PHP_SELF"]."?page=".$page);
 	exit;
 }
 
-// Mass actions validate / reopen for BankRecord
-if (($massaction == 'validate' || $massaction == 'reopen') && $can_validate) {
-	$arrayofselected = is_array($toselect) ? $toselect : array();
+// Mass actions validate / reopen / lock for BankRecord
+if ((($massaction == 'validate' || $massaction == 'reopen') && $can_validate) || ($massaction == 'lock' && $can_lock)) {
+	$arrayofselected = is_array($toselect) ? array_unique(array_map('intval', $toselect)) : array();
+	$arrayofselected = array_filter($arrayofselected, function ($v) {
+		return $v > 0;
+	});
 	if (empty($arrayofselected)) {
 		setEventMessages($langs->trans("NoRecordSelected"), null, 'warnings');
 	} else {
+		// Load selected statements and sort chronologically when locking so M-1 locks before M
+		$selectedObjects = array();
+		foreach ($arrayofselected as $toselectid) {
+			$tmpObj = new BankRecord($db);
+			if ($tmpObj->fetch((int) $toselectid) > 0) {
+				$selectedObjects[] = $tmpObj;
+			}
+		}
+		if ($massaction == 'lock') {
+			usort($selectedObjects, function ($a, $b) {
+				return ($a->dt_from <=> $b->dt_from) ?: ($a->id <=> $b->id);
+			});
+		}
 		$db->begin();
 		$nbok = 0;
-		$objecttmp = new BankRecord($db);
-		foreach (array_unique($arrayofselected) as $toselectid) {
-			if ($objecttmp->fetch((int) $toselectid) > 0) {
-				$res = ($massaction == 'validate') ? $objecttmp->validate($user) : $objecttmp->reopen($user);
-				if ($res > 0) {
-					$nbok++;
-				} else {
-					setEventMessages($objecttmp->error, $objecttmp->errors, 'errors');
-					$error++;
-					break;
-				}
+		foreach ($selectedObjects as $objecttmp) {
+			if ($massaction == 'validate') {
+				$res = $objecttmp->validate($user);
+			} elseif ($massaction == 'lock') {
+				$res = $objecttmp->lock($user);
+			} else {
+				$res = $objecttmp->reopen($user);
+			}
+			if ($res > 0) {
+				$nbok++;
+			} else {
+				setEventMessages($objecttmp->ref.': '.$objecttmp->error, $objecttmp->errors, 'errors');
+				$error++;
+				break;
 			}
 		}
 		if (!$error) {
@@ -286,6 +328,27 @@ if ($search_pdf === '1') {
 } elseif ($search_pdf === '0') {
 	$sql_where .= " AND (t.last_main_doc IS NULL OR t.last_main_doc = '')";
 }
+if (isModEnabled('category') && !empty($search_category_array)) {
+	$searchCatSqlList = array();
+	$listofcatid = '';
+	foreach ($search_category_array as $searchCatId) {
+		if ((int) $searchCatId === -2) {
+			$searchCatSqlList[] = "NOT EXISTS (SELECT ck.fk_bankrecord FROM ".MAIN_DB_PREFIX."categorie_bankrecord as ck WHERE t.rowid = ck.fk_bankrecord)";
+		} elseif ((int) $searchCatId > 0) {
+			if ($searchCategoryBankrecordOperator == 0) {
+				$searchCatSqlList[] = "EXISTS (SELECT ck.fk_bankrecord FROM ".MAIN_DB_PREFIX."categorie_bankrecord as ck WHERE t.rowid = ck.fk_bankrecord AND ck.fk_categorie = ".((int) $searchCatId).")";
+			} else {
+				$listofcatid .= ($listofcatid ? ', ' : '').((int) $searchCatId);
+			}
+		}
+	}
+	if ($listofcatid !== '') {
+		$searchCatSqlList[] = "EXISTS (SELECT ck.fk_bankrecord FROM ".MAIN_DB_PREFIX."categorie_bankrecord as ck WHERE t.rowid = ck.fk_bankrecord AND ck.fk_categorie IN (".$db->sanitize($listofcatid)."))";
+	}
+	if (!empty($searchCatSqlList)) {
+		$sql_where .= " AND (".implode($searchCategoryBankrecordOperator == 1 ? ' OR ' : ' AND ', $searchCatSqlList).")";
+	}
+}
 
 // Count total
 $sql_count = "SELECT COUNT(t.rowid) as total FROM ".MAIN_DB_PREFIX."bank_record as t";
@@ -365,15 +428,29 @@ if ($search_gap !== '') {
 if ($search_pdf !== '') {
 	$param .= '&search_pdf='.urlencode($search_pdf);
 }
+if (!empty($search_category_array)) {
+	foreach ($search_category_array as $tmpcat) {
+		$param .= '&search_category_bankrecord_list[]='.urlencode((string) $tmpcat);
+	}
+	if ($searchCategoryBankrecordOperator > 0) {
+		$param .= '&search_category_bankrecord_operator='.((int) $searchCategoryBankrecordOperator);
+	}
+}
 if ($preview_id > 0) {
 	$param .= '&preview_id='.((int) $preview_id);
 }
 
 $arrayofselected = is_array($toselect) ? $toselect : array();
 $arrayofmassactions = array();
+if (isModEnabled('category') && $can_edit) {
+	$arrayofmassactions['preaffecttag'] = img_picto('', 'category', 'class="pictofixedwidth"').$langs->trans("AffectTag");
+}
 if ($can_validate) {
 	$arrayofmassactions['validate'] = img_picto('', 'check', 'class="pictofixedwidth"').$langs->trans("Validate");
 	$arrayofmassactions['reopen'] = img_picto('', 'undo', 'class="pictofixedwidth"').$langs->trans("ReOpen");
+}
+if ($can_lock) {
+	$arrayofmassactions['lock'] = '<span class="fas fa-lock paddingright pictofixedwidth"></span>'.$langs->trans("LockStatement");
 }
 if ($can_delete) {
 	$arrayofmassactions['predelete'] = img_picto('', 'delete', 'class="pictofixedwidth"').$langs->trans("Delete");
@@ -481,9 +558,6 @@ $newcardbutton .= '<a class="btnTitle" href="'.dol_buildpath('/ezcompta/bankstat
 $newcardbutton .= '<span class="fas fa-th-large paddingright"></span>'.$langs->trans("Dashboard");
 $newcardbutton .= '</a> ';
 if ($can_edit) {
-	$newcardbutton .= '<a class="btnTitle" href="'.dol_buildpath('/ezcompta/bankstatement_import.php', 1).'?mainmenu=accountancy" title="'.$langs->trans("ImportOFXCamt053Title").'">';
-	$newcardbutton .= '<span class="fas fa-file-import paddingright"></span>'.$langs->trans("ImportOFXCamt053Short");
-	$newcardbutton .= '</a> ';
 	$newcardbutton .= '<a class="btnTitle" href="'.dol_buildpath('/ezcompta/bankstatement_card.php', 1).'?mainmenu=accountancy&action=create" title="'.$langs->trans("NewBankStatement").'">';
 	$newcardbutton .= '<span class="fas fa-plus-circle paddingright"></span>'.$langs->trans("NewBankStatement");
 	$newcardbutton .= '</a>';
@@ -493,6 +567,17 @@ print_barre_liste($title, $page, $_SERVER["PHP_SELF"], $param, $sortfield, $sort
 
 $objecttmp = new BankRecord($db);
 include DOL_DOCUMENT_ROOT.'/core/tpl/massactions_pre.tpl.php';
+
+$moreforfilter = '';
+if (empty($arrayfields['categories']['checked']) && isModEnabled('category') && $user->hasRight('categorie', 'lire')) {
+	$formcategory = new FormCategory($db);
+	$moreforfilter .= $formcategory->getFilterBox('bankrecord', $search_category_array, 'minwidth200imp minwidth200 widthcentpercentminusx', -1, 1, 1, $langs->transnoentitiesnoconv("Categories"));
+}
+if (!empty($moreforfilter)) {
+	print '<div class="liste_titre liste_titre_bydiv centpercent">';
+	print $moreforfilter;
+	print '</div>';
+}
 
 $active_preview_data = null;
 
@@ -645,6 +730,16 @@ if (!empty($arrayfields['pdf']['checked'])) {
 	print '</select>';
 	print '</td>';
 }
+// Categories
+if (!empty($arrayfields['categories']['checked'])) {
+	print '<td class="liste_titre">';
+	if (isModEnabled('category') && $user->hasRight('categorie', 'lire')) {
+		$categoryArray = $form->select_all_categories('bankrecord', '', '', 64, 0, 2);
+		$categoryArray[-2] = '- '.$langs->trans('NotCategorized').' -';
+		print Form::multiselectarray('search_category_bankrecord_list', $categoryArray, array_map('strval', $search_category_array), 0, 0, 'minwidth150 maxwidth200 widthcentpercentminusx', 0, 0, '', '', $langs->transnoentitiesnoconv("Categories"));
+	}
+	print '</td>';
+}
 // Status
 if (!empty($arrayfields['t.status']['checked'])) {
 	print '<td class="liste_titre center">';
@@ -653,6 +748,7 @@ if (!empty($arrayfields['t.status']['checked'])) {
 	print '<option value="0"'.($search_status === '0' ? ' selected' : '').'>'.$langs->trans("Draft").'</option>';
 	print '<option value="1"'.($search_status === '1' ? ' selected' : '').'>'.$langs->trans("Validated").'</option>';
 	print '<option value="2"'.($search_status === '2' ? ' selected' : '').'>'.$langs->trans("Reconciled").'</option>';
+	print '<option value="3"'.($search_status === '3' ? ' selected' : '').'>'.$langs->trans("Locked").'</option>';
 	print '<option value="9"'.($search_status === '9' ? ' selected' : '').'>'.$langs->trans("Canceled").'</option>';
 	print '</select>';
 	print '</td>';
@@ -706,6 +802,9 @@ if (!empty($arrayfields['gap']['checked'])) {
 }
 if (!empty($arrayfields['pdf']['checked'])) {
 	print_liste_field_titre($arrayfields['pdf']['label'], $_SERVER["PHP_SELF"], '', '', $param, 'class="center"', $sortfield, $sortorder);
+}
+if (!empty($arrayfields['categories']['checked'])) {
+	print_liste_field_titre($arrayfields['categories']['label'], $_SERVER["PHP_SELF"], '', '', $param, '', $sortfield, $sortorder);
 }
 if (!empty($arrayfields['t.status']['checked'])) {
 	print_liste_field_titre($arrayfields['t.status']['label'], $_SERVER["PHP_SELF"], 't.status', '', $param, 'class="center"', $sortfield, $sortorder);
@@ -899,6 +998,15 @@ foreach ($rows_buffer as $obj) {
 			}
 		} else {
 			print '<span class="opacitymedium">&mdash;</span>';
+		}
+		print '</td>';
+	}
+
+	// Categories
+	if (!empty($arrayfields['categories']['checked'])) {
+		print '<td class="tdoverflowmax200">';
+		if (isModEnabled('category')) {
+			print $form->showCategories($record_static->id, 'bankrecord', 1);
 		}
 		print '</td>';
 	}

@@ -376,6 +376,41 @@ class BankRecordLine extends CommonObjectLine
 	}
 
 	/**
+	 * Check whether the linked parent statement (current or stored in DB) is locked
+	 *
+	 * @return bool
+	 */
+	protected function isParentStatementLocked()
+	{
+		$stmtIds = array();
+		if (!empty($this->fk_bank_record_statement) && (int) $this->fk_bank_record_statement > 0) {
+			$stmtIds[(int) $this->fk_bank_record_statement] = (int) $this->fk_bank_record_statement;
+		}
+		if (!empty($this->id)) {
+			$sqlCur = "SELECT fk_bank_record_statement FROM ".MAIN_DB_PREFIX.$this->table_element." WHERE rowid = ".((int) $this->id);
+			$resCur = $this->db->query($sqlCur);
+			if ($resCur) {
+				$objCur = $this->db->fetch_object($resCur);
+				$this->db->free($resCur);
+				if ($objCur && !empty($objCur->fk_bank_record_statement)) {
+					$stmtIds[(int) $objCur->fk_bank_record_statement] = (int) $objCur->fk_bank_record_statement;
+				}
+			}
+		}
+		if (empty($stmtIds)) {
+			return false;
+		}
+		$sql = "SELECT rowid FROM ".MAIN_DB_PREFIX."bank_record WHERE rowid IN (".implode(',', array_map('intval', $stmtIds)).") AND status = 3";
+		$resql = $this->db->query($sql);
+		if ($resql) {
+			$locked = ($this->db->num_rows($resql) > 0);
+			$this->db->free($resql);
+			return $locked;
+		}
+		return false;
+	}
+
+	/**
 	 * Create bank import line into database
 	 *
 	 * @param  User $user      User that creates
@@ -384,8 +419,16 @@ class BankRecordLine extends CommonObjectLine
 	 */
 	public function create(User $user, $notrigger = 0)
 	{
+		global $langs;
+
 		if ($this->fk_bank_record_statement === null && $this->fk_bank_record_import === null && !empty($this->fk_bank_record)) {
 			$this->fk_bank_record_statement = (int) $this->fk_bank_record;
+		}
+
+		if ($this->isParentStatementLocked()) {
+			$langs->load("ezcompta@ezcompta");
+			$this->error = $langs->trans("ErrorBankStatementLocked");
+			return -1;
 		}
 
 		$this->resolveAccountId();
@@ -519,6 +562,14 @@ class BankRecordLine extends CommonObjectLine
 	 */
 	public function update(User $user, $notrigger = 0)
 	{
+		global $langs;
+
+		if ($this->isParentStatementLocked()) {
+			$langs->load("ezcompta@ezcompta");
+			$this->error = $langs->trans("ErrorBankStatementLocked");
+			return -1;
+		}
+
 		$this->fk_user_modif = (int) $user->id;
 		$this->syncAmounts();
 
@@ -570,6 +621,17 @@ class BankRecordLine extends CommonObjectLine
 	 */
 	public function delete(User $user, $notrigger = 0)
 	{
+		global $langs;
+
+		if ($this->isParentStatementLocked()) {
+			$langs->load("ezcompta@ezcompta");
+			$this->error = $langs->trans("ErrorBankStatementLocked");
+			return -1;
+		}
+
+		$sqlCat = "DELETE FROM ".MAIN_DB_PREFIX."categorie_bankimport WHERE fk_bankimport = ".((int) $this->id);
+		$this->db->query($sqlCat);
+
 		$sql = "DELETE FROM ".MAIN_DB_PREFIX.$this->table_element." WHERE rowid = ".((int) $this->id);
 		$resql = $this->db->query($sql);
 		if ($resql) {
@@ -578,6 +640,66 @@ class BankRecordLine extends CommonObjectLine
 			$this->error = $this->db->lasterror();
 			return -1;
 		}
+	}
+
+	/**
+	 * Sets object to given categories.
+	 *
+	 * @param  int[]|int $categories Array of category IDs or single category ID
+	 * @return int                   Return integer <0 if KO, >0 if OK
+	 */
+	public function setCategories($categories)
+	{
+		return $this->setCategoriesCommon($categories, 'bankimport');
+	}
+
+	/**
+	 * Return clickable HTML link (with optional tooltip) for this imported bank line.
+	 *
+	 * @param  int    $withpicto 0=No picto, 1=Include picto into link, 2=Only picto
+	 * @param  string $option    Optional link mode
+	 * @param  int    $notooltip 1=Disable tooltip
+	 * @param  string $morecss   Additional CSS classes
+	 * @return string            HTML link
+	 */
+	public function getNomUrl($withpicto = 0, $option = '', $notooltip = 0, $morecss = '')
+	{
+		global $langs;
+
+		$url = dol_buildpath('/ezcompta/bankstatement_import.php', 1).'?mainmenu=accountancy&mode=list&search_rowid='.((int) $this->id);
+		$refLabel = '#'.((int) $this->id);
+		if (!empty($this->fitid)) {
+			$refLabel .= ' ('.$this->fitid.')';
+		}
+
+		$tooltip = '<u>'.$langs->trans("BankImportLine").'</u>';
+		$tooltip .= '<br><b>'.$langs->trans("LineId").':</b> #'.((int) $this->id);
+		if (!empty($this->label)) {
+			$tooltip .= '<br><b>'.$langs->trans("Label").':</b> '.dol_escape_htmltag((string) $this->label);
+		}
+		if (!empty($this->bdate)) {
+			$tooltip .= '<br><b>'.$langs->trans("Date").':</b> '.dol_print_date($this->bdate, 'day');
+		}
+
+		$linkstart = '<a href="'.$url.'"';
+		if (empty($notooltip)) {
+			$linkstart .= ' title="'.dolPrintHTMLForAttribute($tooltip).'" class="classfortooltip'.($morecss ? ' '.$morecss : '').'"';
+		} elseif ($morecss) {
+			$linkstart .= ' class="'.dol_escape_htmltag($morecss).'"';
+		}
+		$linkstart .= '>';
+		$linkend = '</a>';
+
+		$result = $linkstart;
+		if ($withpicto) {
+			$result .= img_object(($notooltip ? '' : $tooltip), 'bank_account', 'class="paddingright"');
+		}
+		if ($withpicto != 2) {
+			$result .= dol_escape_htmltag($refLabel);
+		}
+		$result .= $linkend;
+
+		return $result;
 	}
 
 	/**

@@ -1349,12 +1349,13 @@ class BankStatementImporter
 	 * Import parsed statements strictly into Dolibarr llx_bank_import staging table (never creates llx_bank_record).
 	 * Imported lines stay unlinked (fk_bank_record_statement = NULL) until attached to an official statement via auto_link_lines().
 	 *
-	 * @param  User                $user      User performing import
-	 * @param  int                 $accountId Target llx_bank_account.rowid
-	 * @param  array<string,mixed> $parsed    Payload from parseFile() / parseContent()
-	 * @return array<string,mixed>|null       Summary ('inserted', 'duplicates', 'import_key') or null on error
+	 * @param  User                $user        User performing import
+	 * @param  int                 $accountId   Target llx_bank_account.rowid
+	 * @param  array<string,mixed> $parsed      Payload from parseFile() / parseContent()
+	 * @param  int[]               $categoryIds Optional category IDs to assign to each newly imported line
+	 * @return array<string,mixed>|null         Summary ('inserted', 'duplicates', 'import_key', 'inserted_ids') or null on error
 	 */
-	public function importStatements(User $user, $accountId, array $parsed)
+	public function importStatements(User $user, $accountId, array $parsed, array $categoryIds = array())
 	{
 		$this->error = '';
 		$this->errors = array();
@@ -1368,6 +1369,10 @@ class BankStatementImporter
 		$importKey = dol_print_date(dol_now(), '%Y%m%d%H%M%S');
 		$inserted = 0;
 		$duplicates = 0;
+		$insertedIds = array();
+		$cleanCategoryIds = array_values(array_unique(array_filter(array_map('intval', $categoryIds), function ($v) {
+			return $v > 0;
+		})));
 
 		$this->db->begin();
 
@@ -1420,6 +1425,10 @@ class BankStatementImporter
 					$this->db->rollback();
 					return null;
 				}
+				if (!empty($cleanCategoryIds) && isModEnabled('category')) {
+					$line->setCategories($cleanCategoryIds);
+				}
+				$insertedIds[] = (int) $lineId;
 				$inserted++;
 			}
 		}
@@ -1427,9 +1436,10 @@ class BankStatementImporter
 		$this->db->commit();
 
 		return array(
-			'inserted'   => $inserted,
-			'duplicates' => $duplicates,
-			'import_key' => $importKey,
+			'inserted'     => $inserted,
+			'duplicates'   => $duplicates,
+			'import_key'   => $importKey,
+			'inserted_ids' => $insertedIds,
 		);
 	}
 

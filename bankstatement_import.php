@@ -63,22 +63,30 @@ if (!$res) {
  */
 global $conf, $db, $hookmanager, $langs, $user;
 
+require_once DOL_DOCUMENT_ROOT.'/compta/bank/class/account.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/files.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/date.lib.php';
-require_once DOL_DOCUMENT_ROOT.'/compta/bank/class/account.class.php';
+if (isModEnabled('category')) {
+	require_once DOL_DOCUMENT_ROOT.'/categories/class/categorie.class.php';
+	require_once DOL_DOCUMENT_ROOT.'/core/class/html.formcategory.class.php';
+}
 dol_include_once('/ezcompta/class/bankrecord.class.php');
 dol_include_once('/ezcompta/class/bankrecordline.class.php');
 dol_include_once('/ezcompta/class/bankstatementimporter.class.php');
 dol_include_once('/ezcompta/lib/ezcompta_bankstatement.lib.php');
 
 // Security check
-if (!$user->hasRight('ezcompta', 'bankrecord', 'write')) {
+if (!$user->hasRight('ezcompta', 'bankrecord', 'read')) {
 	accessforbidden();
 }
 
-$langs->loadLangs(array("banks", "bills", "compta", "ezcompta@ezcompta", "other"));
+$langs->loadLangs(array("banks", "bills", "categories", "compta", "ezcompta@ezcompta", "other"));
 
 $action = GETPOST('action', 'aZ09');
+$mode = GETPOST('mode', 'aZ09');
+if (!in_array($mode, array('', 'upload', 'list'), true)) {
+	$mode = ($mode === 'mass') ? 'upload' : '';
+}
 $massaction = GETPOST('massaction', 'alpha');
 $confirm = GETPOST('confirm', 'alpha');
 $toselect = GETPOST('toselect', 'array:int');
@@ -86,10 +94,12 @@ $contextpage = GETPOST('contextpage', 'aZ') ? GETPOST('contextpage', 'aZ') : 'ez
 
 $fk_bank = GETPOSTINT('fk_bank');
 $import_token = GETPOST('import_token', 'aZ09');
+$lineid = GETPOSTINT('lineid');
+$importCategories = isModEnabled('category') ? array_map('intval', GETPOST('categories', 'array:int')) : array();
 
 $search_rowid = GETPOST('search_rowid', 'alpha');
 $search_source = GETPOST('search_source', 'aZ09');
-if (!in_array($search_source, array('', 'all', 'import', 'ofx', 'camt053', 'csv', 'statement'), true)) {
+if (!in_array($search_source, array('', 'ofx', 'camt053', 'csv', 'manual', 'from_statement'), true)) {
 	$search_source = '';
 }
 $search_account = GETPOSTISSET('search_account') ? GETPOSTINT('search_account') : $fk_bank;
@@ -105,6 +115,17 @@ $search_credit = GETPOST('search_credit', 'alpha');
 $search_import_key = GETPOST('search_import_key', 'alpha');
 $search_linked = GETPOST('search_linked', 'alpha');
 $search_stmt_ref = GETPOST('search_stmt_ref', 'alpha');
+$search_category_array = array();
+$searchCategoryBankimportOperator = 0;
+if (isModEnabled('category')) {
+	$search_category_array = array_map('intval', GETPOST('search_category_bankimport_list', 'array:int'));
+	if (empty($search_category_array) && GETPOSTINT('search_category_bankimport') > 0) {
+		$search_category_array = array(GETPOSTINT('search_category_bankimport'));
+	}
+	if (GETPOSTISSET('formfilteraction')) {
+		$searchCategoryBankimportOperator = GETPOSTINT('search_category_bankimport_operator');
+	}
+}
 
 $limit = GETPOSTINT('limit') ? GETPOSTINT('limit') : $conf->liste_limit;
 $sortfield = GETPOST('sortfield', 'aZ09comma');
@@ -124,7 +145,11 @@ if (empty($sortorder) || !in_array(strtoupper($sortorder), array('ASC', 'DESC'),
 	$sortorder = strtoupper($sortorder);
 }
 
+$can_write = $user->hasRight('ezcompta', 'bankrecord', 'write');
 $can_delete = $user->hasRight('ezcompta', 'bankrecord', 'delete');
+if ($mode === 'upload' && !$can_write) {
+	accessforbidden();
+}
 
 $arrayfields = array(
 	'bi.rowid'                    => array('label' => $langs->trans("LineId"), 'checked' => '1', 'position' => 10),
@@ -138,6 +163,7 @@ $arrayfields = array(
 	'bi.amount_debit'             => array('label' => $langs->trans("Debit"), 'checked' => '1', 'position' => 80),
 	'bi.amount_credit'            => array('label' => $langs->trans("Credit"), 'checked' => '1', 'position' => 90),
 	'bi.import_key'               => array('label' => $langs->trans("ImportBatchKey"), 'checked' => '0', 'position' => 95),
+	'categories'                  => array('label' => $langs->trans("Categories"), 'checked' => '1', 'enabled' => isModEnabled('category') ? '1' : '0', 'position' => 97),
 	'bi.fk_bank_record_statement' => array('label' => $langs->trans("BankStatement"), 'checked' => '1', 'position' => 100),
 );
 $arrayfields = dol_sort_array($arrayfields, 'position');
@@ -193,7 +219,125 @@ if (GETPOST('button_removefilter_x', 'alpha') || GETPOST('button_removefilter.x'
 	$search_import_key = '';
 	$search_linked = '';
 	$search_stmt_ref = '';
+	$search_category_array = array();
+	$searchCategoryBankimportOperator = 0;
 	$toselect = array();
+}
+
+// Inline tags update for a single imported line
+if ($action == 'updatetags' && $can_write && isModEnabled('category') && $lineid > 0) {
+	$lineObj = new BankRecordLine($db);
+	if ($lineObj->fetch($lineid) > 0) {
+		$lineCats = array_map('intval', GETPOST('line_categories', 'array:int'));
+		$resTag = $lineObj->setCategories($lineCats);
+		if ($resTag >= 0) {
+			setEventMessages($langs->trans("RecordSaved"), null, 'mesgs');
+		} else {
+			setEventMessages($lineObj->error, $lineObj->errors, 'errors');
+		}
+	}
+	$action = 'list';
+	$lineid = 0;
+}
+
+// Mass affect tag action (Dolibarr preaffecttag -> affecttag)
+if ($action == 'affecttag' && $confirm == 'yes' && $can_write && isModEnabled('category')) {
+	$arrayofselected = is_array($toselect) ? array_unique(array_map('intval', $toselect)) : array();
+	$arrayofselected = array_filter($arrayofselected, function ($v) {
+		return $v > 0;
+	});
+	$contcats = array_map('intval', GETPOST('contcats_bankimport', 'array:int'));
+	if (empty($arrayofselected)) {
+		setEventMessages($langs->trans("NoRecordSelected"), null, 'warnings');
+	} else {
+		$nbok = 0;
+		$db->begin();
+		$errorTag = 0;
+		foreach ($arrayofselected as $toselectid) {
+			$lineTmp = new BankRecordLine($db);
+			if ($lineTmp->fetch($toselectid) > 0) {
+				$resTag = $lineTmp->setCategoriesCommon($contcats, 'bankimport', false);
+				if ($resTag >= 0) {
+					$nbok++;
+				} else {
+					setEventMessages($lineTmp->error, $lineTmp->errors, 'errors');
+					$errorTag++;
+					break;
+				}
+			}
+		}
+		if (!$errorTag) {
+			$db->commit();
+			setEventMessages($langs->trans("RecordsModified", (string) $nbok), null, 'mesgs');
+			$toselect = array();
+		} else {
+			$db->rollback();
+		}
+	}
+	$massaction = '';
+	$action = 'list';
+}
+
+// Inline add line directly into llx_bank_import
+if ($action == 'addline' && $can_write) {
+	$addFkBank = GETPOSTINT('add_fk_bank');
+	$addBdate = GETPOSTDATE('add_bdate', '', 'tzuserrel');
+	$addVdate = GETPOSTDATE('add_vdate', '', 'tzuserrel');
+	$addLabel = trim(GETPOST('add_label', 'alphanohtml'));
+	$addCounterparty = trim(GETPOST('add_counterparty', 'alphanohtml'));
+	$addRef = trim(GETPOST('add_ref', 'alphanohtml'));
+	$addDebitStr = trim(GETPOST('add_debit', 'alpha'));
+	$addCreditStr = trim(GETPOST('add_credit', 'alpha'));
+	$addCategories = isModEnabled('category') ? array_map('intval', GETPOST('add_categories', 'array:int')) : array();
+
+	$debVal = ($addDebitStr !== '') ? abs((float) price2num($addDebitStr)) : 0.0;
+	$crdVal = ($addCreditStr !== '') ? abs((float) price2num($addCreditStr)) : 0.0;
+	$signedAmt = ($crdVal > 0 && $debVal == 0.0) ? $crdVal : (($debVal > 0 && $crdVal == 0.0) ? -$debVal : ($crdVal - $debVal));
+
+	if ($addFkBank <= 0) {
+		setEventMessages($langs->trans("ErrorFieldRequired", $langs->transnoentities("BankAccount")), null, 'errors');
+		$action = 'createline';
+	} elseif (empty($addBdate)) {
+		setEventMessages($langs->trans("ErrorFieldRequired", $langs->transnoentities("Date")), null, 'errors');
+		$action = 'createline';
+	} elseif ($addLabel === '') {
+		setEventMessages($langs->trans("ErrorFieldRequired", $langs->transnoentities("Label")), null, 'errors');
+		$action = 'createline';
+	} elseif (abs($signedAmt) < 0.00001) {
+		setEventMessages($langs->trans("ErrorAmountRequired"), null, 'errors');
+		$action = 'createline';
+	} else {
+		$newLine = new BankRecordLine($db);
+		$newLine->id_account = $addFkBank;
+		$newLine->fk_bank_record_import = null;
+		$newLine->fk_bank_record_statement = null;
+		$newLine->bdate = (int) $addBdate;
+		$newLine->vdate = !empty($addVdate) ? (int) $addVdate : (int) $addBdate;
+		$newLine->label = $addLabel;
+		$newLine->label_origin = $addLabel;
+		$newLine->record_type = ($signedAmt < 0 ? 'DEBIT' : 'CREDIT');
+		$newLine->record_type_origin = 'MANUAL';
+		$newLine->counterparty_name = ($addCounterparty !== '' ? $addCounterparty : null);
+		$newLine->fitid = ($addRef !== '' ? $addRef : null);
+		$newLine->amount = $signedAmt;
+		$newLine->original_amount = $signedAmt;
+		$newLine->original_currency = 'EUR';
+		$newLine->status = BankRecordLine::STATUS_IMPORTED;
+		$newLine->import_key = dol_print_date(dol_now(), '%Y%m%d%H%M%S');
+
+		$newId = $newLine->create($user);
+		if ($newId > 0) {
+			if (!empty($addCategories) && isModEnabled('category')) {
+				$newLine->setCategories($addCategories);
+			}
+			setEventMessages($langs->trans("RecordSaved"), null, 'mesgs');
+			header("Location: ".$_SERVER["PHP_SELF"].'?mainmenu=accountancy'.($mode !== '' ? '&mode='.urlencode($mode) : ''));
+			exit;
+		} else {
+			setEventMessages($newLine->error, $newLine->errors, 'errors');
+			$action = 'createline';
+		}
+	}
 }
 
 // Mass delete (soft-delete strictly unlinked imported lines)
@@ -237,7 +381,7 @@ if ($action == 'cancel' && $staged_filepath !== '') {
 	$action = '';
 }
 
-if ($action == 'preview') {
+if ($action == 'preview' && $can_write) {
 	if (!empty($_FILES['import_file']['tmp_name']) && !empty($_FILES['import_file']['name'])) {
 		if (!dol_is_dir($temp_dir)) {
 			dol_mkdir($temp_dir);
@@ -288,7 +432,7 @@ if ($action == 'preview') {
 	}
 }
 
-if ($action == 'confirm_import') {
+if ($action == 'confirm_import' && $can_write) {
 	if ($staged_filepath === '') {
 		setEventMessages($langs->trans("ErrorFileNotFound"), null, 'errors');
 		$action = '';
@@ -302,7 +446,7 @@ if ($action == 'confirm_import') {
 			setEventMessages($langs->trans($importer->error), null, 'errors');
 			$action = '';
 		} else {
-			$summary = $importer->importStatements($user, $fk_bank, $parsed);
+			$summary = $importer->importStatements($user, $fk_bank, $parsed, $importCategories);
 			if ($summary === null) {
 				setEventMessages($langs->trans($importer->error), $importer->errors, 'errors');
 				$parsed_preview = $parsed;
@@ -325,13 +469,12 @@ if ($action == 'confirm_import') {
 					'mesgs'
 				);
 
-				header("Location: ".$_SERVER["PHP_SELF"].'?mainmenu=accountancy&fk_bank='.$fk_bank);
+				header("Location: ".$_SERVER["PHP_SELF"].'?mainmenu=accountancy&mode='.urlencode($mode).'&fk_bank='.$fk_bank);
 				exit;
 			}
 		}
 	}
 }
-
 
 /*
  * View
@@ -340,9 +483,20 @@ if ($action == 'confirm_import') {
 $form = new Form($db);
 
 $title = $langs->trans("ImportOFXCamt053Title");
+if ($mode === 'list') {
+	$title = $langs->trans("BankImportListMenu");
+} elseif ($mode === 'upload') {
+	$title = $langs->trans("NewBankImportLinesMenu");
+}
 llxHeader('', $title, '', '', 0, 0, '', '', '', 'mod-ezcompta page-bankstatement-import');
 
-$rightButtons = '<a class="btnTitle" href="'.dol_buildpath('/ezcompta/bankstatement_dashboard.php', 1).'?mainmenu=accountancy" title="'.$langs->trans("Dashboard").'">';
+$rightButtons = '';
+if ($mode !== 'list') {
+	$rightButtons .= '<a class="btnTitle" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&mode=list" title="'.$langs->trans("BankImportListMenu").'">';
+	$rightButtons .= '<span class="fas fa-table paddingright"></span>'.$langs->trans("BankImportListMenu");
+	$rightButtons .= '</a> ';
+}
+$rightButtons .= '<a class="btnTitle" href="'.dol_buildpath('/ezcompta/bankstatement_dashboard.php', 1).'?mainmenu=accountancy" title="'.$langs->trans("Dashboard").'">';
 $rightButtons .= '<span class="fas fa-th-large paddingright"></span>'.$langs->trans("Dashboard");
 $rightButtons .= '</a> ';
 $rightButtons .= '<a class="btnTitle" href="'.dol_buildpath('/ezcompta/bankstatement_list.php', 1).'?mainmenu=accountancy" title="'.$langs->trans("BankStatements").'">';
@@ -351,57 +505,60 @@ $rightButtons .= '</a>';
 
 print load_fiche_titre($title, $rightButtons, 'fa-file-import');
 
-print '<div class="opacitymedium marginbottomonly">'.$langs->trans("ImportOFXCamt053Help").'</div>';
+if ($mode !== 'list') {
+	$tipsHtml = '<b>'.$langs->transnoentities("ImportBankTipsTitle").'</b><br><br>'
+		.$langs->transnoentities("ImportBankTipsOfx").'<br><br>'
+		.$langs->transnoentities("ImportBankTipsCamt").'<br><br>'
+		.$langs->transnoentities("ImportBankTipsCsv");
 
-print '<div class="info marginbottomonly">';
-print '<b><span class="fas fa-info-circle paddingright"></span>'.$langs->trans("ImportBankTipsTitle").'</b>';
-print '<ul class="marginbottomonly" style="margin-top: 6px; padding-left: 20px;">';
-print '<li>'.$langs->trans("ImportBankTipsOfx").'</li>';
-print '<li>'.$langs->trans("ImportBankTipsCamt").'</li>';
-print '<li>'.$langs->trans("ImportBankTipsCsv").'</li>';
-print '</ul>';
-print '</div>';
+	// Single-File Upload & Preview Form
+	print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy" enctype="multipart/form-data">';
+	print '<input type="hidden" name="token" value="'.newToken().'">';
+	print '<input type="hidden" name="action" value="preview">';
+	print '<input type="hidden" name="mode" value="'.dol_escape_htmltag($mode).'">';
+	if ($import_token !== '') {
+		print '<input type="hidden" name="import_token" value="'.dol_escape_htmltag($import_token).'">';
+	}
 
-// Upload Form
-print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy" enctype="multipart/form-data">';
-print '<input type="hidden" name="token" value="'.newToken().'">';
-print '<input type="hidden" name="action" value="preview">';
-if ($import_token !== '') {
-	print '<input type="hidden" name="import_token" value="'.dol_escape_htmltag($import_token).'">';
+	print dol_get_fiche_head(array(), '');
+	print '<table class="border centpercent tableforfield">';
+
+	// Bank account
+	print '<tr><td class="titlefieldfield required">'.$langs->trans("BankAccount").'</td><td>';
+	print '<select name="fk_bank" class="flat minwidth300">';
+	print '<option value="0">-- '.$langs->trans("AutoDetectByIban").' --</option>';
+	foreach ($reconcilable_accounts as $accId => $acc) {
+		$sel = ($accId == $fk_bank) ? ' selected' : '';
+		print '<option value="'.$accId.'"'.$sel.'>'.dol_escape_htmltag($acc->display_name).'</option>';
+	}
+	print '</select>';
+	print '</td></tr>';
+
+	// File input with standard Dolibarr help tooltip
+	print '<tr><td class="required">'.$form->textwithpicto($langs->trans("BankImportFileLabel"), $tipsHtml, 1, 'help').'</td><td>';
+	print '<input type="file" name="import_file" class="flat" accept=".ofx,.qfx,.xml,.csv">';
+	if ($staged_filename !== '') {
+		print ' <span class="badge badge-info marginleftonly"><span class="fas fa-file-code paddingright"></span>'.dol_escape_htmltag($staged_filename).'</span>';
+	}
+	print '</td></tr>';
+
+	if (isModEnabled('category')) {
+		print '<tr><td>'.$langs->trans("Categories").'</td><td>';
+		print $form->selectCategories('bankimport', 'categories', null);
+		print '</td></tr>';
+	}
+
+	print '</table>';
+	print dol_get_fiche_end();
+
+	print '<div class="center marginbottomonly">';
+	print '<input type="submit" class="button" value="'.$langs->trans("AnalyzeBankFile").'">';
+	if ($staged_filepath !== '') {
+		print ' <a class="button button-cancel" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&mode='.urlencode($mode).'&action=cancel&import_token='.urlencode($import_token).'&token='.newToken().'">'.$langs->trans("Cancel").'</a>';
+	}
+	print '</div>';
+	print '</form>';
 }
-
-print dol_get_fiche_head(array(), '');
-print '<table class="border centpercent tableforfield">';
-
-// Bank account
-print '<tr><td class="titlefieldfield required">'.$langs->trans("BankAccount").'</td><td>';
-print '<select name="fk_bank" class="flat minwidth300">';
-print '<option value="0">-- '.$langs->trans("AutoDetectByIban").' --</option>';
-foreach ($reconcilable_accounts as $accId => $acc) {
-	$sel = ($accId == $fk_bank) ? ' selected' : '';
-	print '<option value="'.$accId.'"'.$sel.'>'.dol_escape_htmltag($acc->display_name).'</option>';
-}
-print '</select>';
-print '</td></tr>';
-
-// File input
-print '<tr><td class="required">'.$langs->trans("BankImportFileLabel").'</td><td>';
-print '<input type="file" name="import_file" class="flat" accept=".ofx,.qfx,.xml,.csv">';
-if ($staged_filename !== '') {
-	print ' <span class="badge badge-info marginleftonly"><span class="fas fa-file-code paddingright"></span>'.dol_escape_htmltag($staged_filename).'</span>';
-}
-print '</td></tr>';
-
-print '</table>';
-print dol_get_fiche_end();
-
-print '<div class="center marginbottomonly">';
-print '<input type="submit" class="button" value="'.$langs->trans("AnalyzeBankFile").'">';
-if ($staged_filepath !== '') {
-	print ' <a class="button button-cancel" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&action=cancel&import_token='.urlencode($import_token).'&token='.newToken().'">'.$langs->trans("Cancel").'</a>';
-}
-print '</div>';
-print '</form>';
 
 // Preview section
 if ($parsed_preview !== null && !empty($parsed_preview['statements'])) {
@@ -493,8 +650,14 @@ if ($parsed_preview !== null && !empty($parsed_preview['statements'])) {
 	print '<form method="POST" action="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy">';
 	print '<input type="hidden" name="token" value="'.newToken().'">';
 	print '<input type="hidden" name="action" value="confirm_import">';
+	print '<input type="hidden" name="mode" value="'.dol_escape_htmltag($mode).'">';
 	print '<input type="hidden" name="import_token" value="'.dol_escape_htmltag($import_token).'">';
 	print '<input type="hidden" name="fk_bank" value="'.$fk_bank.'">';
+	if (!empty($importCategories)) {
+		foreach ($importCategories as $impCatId) {
+			print '<input type="hidden" name="categories[]" value="'.((int) $impCatId).'">';
+		}
+	}
 
 	print '<div class="center margintoponly marginbottomonly">';
 	if ($fk_bank <= 0) {
@@ -502,26 +665,27 @@ if ($parsed_preview !== null && !empty($parsed_preview['statements'])) {
 	} else {
 		print '<input type="submit" class="button button-save" value="'.$langs->trans("ConfirmBankImport", (string) $totalNew).'"> ';
 	}
-	print '<a class="button button-cancel" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&action=cancel&import_token='.urlencode($import_token).'&token='.newToken().'">'.$langs->trans("Cancel").'</a>';
+	print '<a class="button button-cancel" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&mode='.urlencode($mode).'&action=cancel&import_token='.urlencode($import_token).'&token='.newToken().'">'.$langs->trans("Cancel").'</a>';
 	print '</div>';
 	print '</form>';
 }
 
-// Standard Dolibarr List for llx_bank_import lines
+// Standard Dolibarr List strictly for imported bank lines in llx_bank_import (excludes manual statement lines)
 $sqlWhere = " WHERE bi.deleted_date IS NULL";
+$sqlWhere .= " AND ".ezcomptaGetImportedBankLineSqlCondition('bi');
 if ($search_rowid !== '') {
 	$sqlWhere .= natural_search('bi.rowid', $search_rowid, 1);
 }
-if ($search_source === 'import') {
-	$sqlWhere .= " AND ".ezcomptaGetImportedBankLineSqlCondition('bi');
-} elseif ($search_source === 'ofx') {
+if ($search_source === 'ofx') {
 	$sqlWhere .= " AND (bi.fitid IS NOT NULL OR bi.datas LIKE '%<STMTTRN>%')";
 } elseif ($search_source === 'camt053') {
 	$sqlWhere .= " AND bi.fitid IS NULL AND UPPER(COALESCE(bi.record_type_origin, '')) <> 'CSV' AND (bi.datas LIKE '%<Ntry%' OR bi.datas LIKE '%<TxDtls%' OR (bi.bank_tx_code IS NOT NULL AND bi.bank_tx_code <> ''))";
 } elseif ($search_source === 'csv') {
 	$sqlWhere .= " AND UPPER(COALESCE(bi.record_type_origin, '')) = 'CSV'";
-} elseif ($search_source === 'statement') {
-	$sqlWhere .= " AND NOT ".ezcomptaGetImportedBankLineSqlCondition('bi');
+} elseif ($search_source === 'manual') {
+	$sqlWhere .= " AND UPPER(COALESCE(bi.record_type_origin, '')) = 'MANUAL'";
+} elseif ($search_source === 'from_statement') {
+	$sqlWhere .= " AND UPPER(COALESCE(bi.record_type_origin, '')) = 'FROM_STATEMENT'";
 }
 if ($search_account > 0) {
 	$sqlWhere .= " AND bi.id_account = ".((int) $search_account);
@@ -564,6 +728,27 @@ if ($search_linked === '0') {
 if ($search_stmt_ref !== '') {
 	$sqlWhere .= natural_search('br.ref', $search_stmt_ref);
 }
+if (isModEnabled('category') && !empty($search_category_array)) {
+	$searchCatSqlList = array();
+	$listofcatid = '';
+	foreach ($search_category_array as $searchCatId) {
+		if ((int) $searchCatId === -2) {
+			$searchCatSqlList[] = "NOT EXISTS (SELECT ck.fk_bankimport FROM ".MAIN_DB_PREFIX."categorie_bankimport as ck WHERE bi.rowid = ck.fk_bankimport)";
+		} elseif ((int) $searchCatId > 0) {
+			if ($searchCategoryBankimportOperator == 0) {
+				$searchCatSqlList[] = "EXISTS (SELECT ck.fk_bankimport FROM ".MAIN_DB_PREFIX."categorie_bankimport as ck WHERE bi.rowid = ck.fk_bankimport AND ck.fk_categorie = ".((int) $searchCatId).")";
+			} else {
+				$listofcatid .= ($listofcatid ? ', ' : '').((int) $searchCatId);
+			}
+		}
+	}
+	if ($listofcatid !== '') {
+		$searchCatSqlList[] = "EXISTS (SELECT ck.fk_bankimport FROM ".MAIN_DB_PREFIX."categorie_bankimport as ck WHERE bi.rowid = ck.fk_bankimport AND ck.fk_categorie IN (".$db->sanitize($listofcatid)."))";
+	}
+	if (!empty($searchCatSqlList)) {
+		$sqlWhere .= " AND (".implode($searchCategoryBankimportOperator == 1 ? ' OR ' : ' AND ', $searchCatSqlList).")";
+	}
+}
 
 $sqlCount = "SELECT COUNT(bi.rowid) as total FROM ".MAIN_DB_PREFIX."bank_import as bi";
 $sqlCount .= " LEFT JOIN ".MAIN_DB_PREFIX."bank_record as br ON br.rowid = bi.fk_bank_record_statement";
@@ -595,13 +780,16 @@ if (!$resImp) {
 $num = $db->num_rows($resImp);
 
 $param = '&mainmenu=accountancy';
+if ($mode !== '') {
+	$param .= '&mode='.urlencode($mode);
+}
 if ($contextpage != 'ezcomptabankimportlist') {
 	$param .= '&contextpage='.urlencode($contextpage);
 }
 if ($search_rowid !== '') {
 	$param .= '&search_rowid='.urlencode($search_rowid);
 }
-if ($search_source !== '' && $search_source !== 'all') {
+if ($search_source !== '') {
 	$param .= '&search_source='.urlencode($search_source);
 }
 if ($search_account > 0) {
@@ -651,13 +839,24 @@ if ($search_linked !== '') {
 if ($search_stmt_ref !== '') {
 	$param .= '&search_stmt_ref='.urlencode($search_stmt_ref);
 }
+if (!empty($search_category_array)) {
+	foreach ($search_category_array as $tmpcat) {
+		$param .= '&search_category_bankimport_list[]='.urlencode((string) $tmpcat);
+	}
+	if ($searchCategoryBankimportOperator > 0) {
+		$param .= '&search_category_bankimport_operator='.((int) $searchCategoryBankimportOperator);
+	}
+}
 
 $arrayofselected = is_array($toselect) ? $toselect : array();
 $arrayofmassactions = array();
+if (isModEnabled('category') && $can_write) {
+	$arrayofmassactions['preaffecttag'] = img_picto('', 'category', 'class="pictofixedwidth"').$langs->trans("AffectTag");
+}
 if ($can_delete) {
 	$arrayofmassactions['predelete'] = img_picto('', 'delete', 'class="pictofixedwidth"').$langs->trans("Delete");
 }
-if (in_array($massaction, array('presend', 'predelete'))) {
+if (in_array($massaction, array('presend', 'predelete', 'preaffecttag'))) {
 	$arrayofmassactions = array();
 }
 $massactionbutton = $form->selectMassAction('', $arrayofmassactions);
@@ -672,17 +871,38 @@ print '<br>';
 print '<form method="POST" id="searchFormList" action="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy">';
 print '<input type="hidden" name="token" value="'.newToken().'">';
 print '<input type="hidden" name="formfilteraction" id="formfilteraction" value="list">';
-print '<input type="hidden" name="action" value="list">';
+print '<input type="hidden" name="action" id="ezc_list_action" value="list">';
+print '<input type="hidden" name="mode" value="'.dol_escape_htmltag($mode).'">';
 print '<input type="hidden" name="sortfield" value="'.dol_escape_htmltag($sortfield).'">';
 print '<input type="hidden" name="sortorder" value="'.dol_escape_htmltag($sortorder).'">';
 print '<input type="hidden" name="page" value="'.((int) $page).'">';
 print '<input type="hidden" name="limit" value="'.((int) $limit).'">';
 print '<input type="hidden" name="contextpage" value="'.dol_escape_htmltag($contextpage).'">';
 
-print_barre_liste($langs->trans("BankImportLinesTableTitle"), $page, $_SERVER["PHP_SELF"], $param, $sortfield, $sortorder, $massactionbutton, $num, $nbtotalofrecords, 'fa-table', 0, '', '', $limit, 0, 0, 1);
+$newlistbutton = '';
+if ($can_write) {
+	if ($mode === 'list') {
+		$newlistbutton .= dolGetButtonTitle($langs->trans('NewBankImportLinesMenu'), '', 'fa fa-file-import', $_SERVER["PHP_SELF"].'?mainmenu=accountancy&mode=upload', '', 1);
+		$newlistbutton .= dolGetButtonTitleSeparator();
+	}
+	$newlistbutton .= dolGetButtonTitle($langs->trans('AddBankImportLine'), '', 'fa fa-plus-circle', $_SERVER["PHP_SELF"].'?action=createline&token='.newToken().$param, '', 1);
+}
+
+print_barre_liste($langs->trans("BankImportListMenu"), $page, $_SERVER["PHP_SELF"], $param, $sortfield, $sortorder, $massactionbutton, $num, $nbtotalofrecords, 'fa-table', 0, $newlistbutton, '', $limit, 0, 0, 1);
 
 $objecttmp = new BankRecordLine($db);
 include DOL_DOCUMENT_ROOT.'/core/tpl/massactions_pre.tpl.php';
+
+$moreforfilter = '';
+if (empty($arrayfields['categories']['checked']) && isModEnabled('category') && $user->hasRight('categorie', 'lire')) {
+	$formcategory = new FormCategory($db);
+	$moreforfilter .= $formcategory->getFilterBox('bankimport', $search_category_array, 'minwidth200imp minwidth200 widthcentpercentminusx', -1, 1, 1, $langs->transnoentitiesnoconv("Categories"));
+}
+if (!empty($moreforfilter)) {
+	print '<div class="liste_titre liste_titre_bydiv centpercent">';
+	print $moreforfilter;
+	print '</div>';
+}
 
 print '<div class="div-table-responsive">';
 print '<table class="tagtable nobottomiftotal liste">'."\n";
@@ -702,11 +922,11 @@ if (!empty($arrayfields['origin']['checked'])) {
 	print '<td class="liste_titre center">';
 	print '<select name="search_source" class="flat maxwidth125">';
 	print '<option value="">&nbsp;</option>';
-	print '<option value="import"'.($search_source === 'import' ? ' selected' : '').'>'.$langs->trans("OriginBankImport").'</option>';
 	print '<option value="ofx"'.($search_source === 'ofx' ? ' selected' : '').'>'.$langs->trans("OriginImportOfx").'</option>';
 	print '<option value="camt053"'.($search_source === 'camt053' ? ' selected' : '').'>'.$langs->trans("OriginImportCamt053").'</option>';
 	print '<option value="csv"'.($search_source === 'csv' ? ' selected' : '').'>'.$langs->trans("OriginImportCsv").'</option>';
-	print '<option value="statement"'.($search_source === 'statement' ? ' selected' : '').'>'.$langs->trans("OriginBankStatement").'</option>';
+	print '<option value="manual"'.($search_source === 'manual' ? ' selected' : '').'>'.$langs->trans("OriginImportManual").'</option>';
+	print '<option value="from_statement"'.($search_source === 'from_statement' ? ' selected' : '').'>'.$langs->trans("OriginImportFromStatement").'</option>';
 	print '</select>';
 	print '</td>';
 }
@@ -749,6 +969,15 @@ if (!empty($arrayfields['bi.amount_credit']['checked'])) {
 }
 if (!empty($arrayfields['bi.import_key']['checked'])) {
 	print '<td class="liste_titre center"><input type="text" class="flat maxwidth100 center" name="search_import_key" value="'.dol_escape_htmltag($search_import_key).'"></td>';
+}
+if (!empty($arrayfields['categories']['checked'])) {
+	print '<td class="liste_titre">';
+	if (isModEnabled('category') && $user->hasRight('categorie', 'lire')) {
+		$categoryArray = $form->select_all_categories('bankimport', '', '', 64, 0, 2);
+		$categoryArray[-2] = '- '.$langs->trans('NotCategorized').' -';
+		print Form::multiselectarray('search_category_bankimport_list', $categoryArray, array_map('strval', $search_category_array), 0, 0, 'minwidth150 maxwidth200 widthcentpercentminusx', 0, 0, '', '', $langs->transnoentitiesnoconv("Categories"));
+	}
+	print '</td>';
 }
 if (!empty($arrayfields['bi.fk_bank_record_statement']['checked'])) {
 	print '<td class="liste_titre center nowrap">';
@@ -805,6 +1034,9 @@ if (!empty($arrayfields['bi.amount_credit']['checked'])) {
 if (!empty($arrayfields['bi.import_key']['checked'])) {
 	print_liste_field_titre($arrayfields['bi.import_key']['label'], $_SERVER["PHP_SELF"], 'bi.import_key', '', $param, 'class="center"', $sortfield, $sortorder);
 }
+if (!empty($arrayfields['categories']['checked'])) {
+	print_liste_field_titre($arrayfields['categories']['label'], $_SERVER["PHP_SELF"], '', '', $param, '', $sortfield, $sortorder);
+}
 if (!empty($arrayfields['bi.fk_bank_record_statement']['checked'])) {
 	print_liste_field_titre($arrayfields['bi.fk_bank_record_statement']['label'], $_SERVER["PHP_SELF"], 'br.ref', '', $param, 'class="center"', $sortfield, $sortorder);
 }
@@ -813,6 +1045,73 @@ if (empty($conf->main_checkbox_left_column)) {
 }
 print '</tr></thead>'."\n";
 print '<tbody>';
+
+// Inline add-line row (triggered by the standard + button in print_barre_liste)
+if ($action == 'createline' && $can_write) {
+	$defaultAddAcc = ($search_account > 0) ? $search_account : (!empty($reconcilable_accounts) ? (int) array_key_first($reconcilable_accounts) : 0);
+	$defaultAddDate = dol_now();
+	print '<tr class="oddeven liste_titre_create">';
+	if (!empty($conf->main_checkbox_left_column)) {
+		print '<td class="center nowrap">';
+		print '<button type="submit" class="button button-add button-small" onclick="document.getElementById(\'ezc_list_action\').value=\'addline\';">'.$langs->trans("Add").'</button> ';
+		print '<a class="button button-cancel button-small" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy'.$param.'">'.$langs->trans("Cancel").'</a>';
+		print '</td>';
+	}
+	if (!empty($arrayfields['bi.rowid']['checked'])) {
+		print '<td class="center opacitymedium">&mdash;</td>';
+	}
+	if (!empty($arrayfields['origin']['checked'])) {
+		print '<td class="center nowrap"><span class="badge badge-info font-small"><span class="fas fa-pencil-alt paddingright"></span>'.$langs->trans("OriginImportManual").'</span></td>';
+	}
+	if (!empty($arrayfields['bi.id_account']['checked'])) {
+		print '<td><select name="add_fk_bank" class="flat maxwidth150">';
+		foreach ($reconcilable_accounts as $accId => $acc) {
+			print '<option value="'.$accId.'"'.($accId == $defaultAddAcc ? ' selected' : '').'>'.dol_escape_htmltag($acc->display_name).'</option>';
+		}
+		print '</select></td>';
+	}
+	if (!empty($arrayfields['bi.bdate']['checked'])) {
+		print '<td class="nowrap">'.$form->selectDate($defaultAddDate, 'add_bdate', 0, 0, 0, '', 1, 0).'</td>';
+	}
+	if (!empty($arrayfields['bi.vdate']['checked'])) {
+		print '<td class="nowrap">'.$form->selectDate($defaultAddDate, 'add_vdate', 0, 0, 0, '', 1, 0).'</td>';
+	}
+	if (!empty($arrayfields['bi.label']['checked'])) {
+		print '<td><input type="text" name="add_label" class="flat centpercent" placeholder="'.$langs->trans("Label").'" value="'.dol_escape_htmltag((string) GETPOST('add_label', 'alphanohtml')).'"></td>';
+	}
+	if (!empty($arrayfields['bi.counterparty_name']['checked'])) {
+		print '<td><input type="text" name="add_counterparty" class="flat maxwidth125" placeholder="'.$langs->trans("Counterparty").'" value="'.dol_escape_htmltag((string) GETPOST('add_counterparty', 'alphanohtml')).'"></td>';
+	}
+	if (!empty($arrayfields['ref_iso']['checked'])) {
+		print '<td><input type="text" name="add_ref" class="flat maxwidth100" placeholder="FITID / E2E" value="'.dol_escape_htmltag((string) GETPOST('add_ref', 'alphanohtml')).'"></td>';
+	}
+	if (!empty($arrayfields['bi.amount_debit']['checked'])) {
+		print '<td class="right"><input type="text" name="add_debit" class="flat width75 right" placeholder="0.00" value="'.dol_escape_htmltag((string) GETPOST('add_debit', 'alpha')).'"></td>';
+	}
+	if (!empty($arrayfields['bi.amount_credit']['checked'])) {
+		print '<td class="right"><input type="text" name="add_credit" class="flat width75 right" placeholder="0.00" value="'.dol_escape_htmltag((string) GETPOST('add_credit', 'alpha')).'"></td>';
+	}
+	if (!empty($arrayfields['bi.import_key']['checked'])) {
+		print '<td class="center opacitymedium">&mdash;</td>';
+	}
+	if (!empty($arrayfields['categories']['checked'])) {
+		print '<td class="tdoverflowmax250">';
+		if (isModEnabled('category')) {
+			print $form->selectCategories('bankimport', 'add_categories', null);
+		}
+		print '</td>';
+	}
+	if (!empty($arrayfields['bi.fk_bank_record_statement']['checked'])) {
+		print '<td class="center opacitymedium">&mdash;</td>';
+	}
+	if (empty($conf->main_checkbox_left_column)) {
+		print '<td class="center nowrap">';
+		print '<button type="submit" class="button button-add button-small" onclick="document.getElementById(\'ezc_list_action\').value=\'addline\';">'.$langs->trans("Add").'</button> ';
+		print '<a class="button button-cancel button-small" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy'.$param.'">'.$langs->trans("Cancel").'</a>';
+		print '</td>';
+	}
+	print '</tr>';
+}
 
 $totalDebitPage = 0.0;
 $totalCreditPage = 0.0;
@@ -887,6 +1186,24 @@ while ($i < min($num, $limit)) {
 	}
 	if (!empty($arrayfields['bi.import_key']['checked'])) {
 		print '<td class="center font-small opacitymedium nowrap">'.(!empty($imp->import_key) ? dol_escape_htmltag((string) $imp->import_key) : '&mdash;').'</td>';
+	}
+	if (!empty($arrayfields['categories']['checked'])) {
+		print '<td class="tdoverflowmax250">';
+		if (isModEnabled('category')) {
+			if ($action == 'edittags' && $can_write && $lineid == (int) $imp->rowid) {
+				$lineTmpObj = new BankRecordLine($db);
+				$lineTmpObj->id = (int) $imp->rowid;
+				print $form->selectCategories('bankimport', 'line_categories', $lineTmpObj);
+				print ' <button type="submit" class="button button-save button-small" onclick="document.getElementById(\'ezc_list_action\').value=\'updatetags\';" formaction="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&lineid='.((int) $imp->rowid).'">'.$langs->trans("Save").'</button>';
+				print ' <a class="button button-cancel button-small" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy'.$param.'">'.$langs->trans("Cancel").'</a>';
+			} else {
+				print $form->showCategories((int) $imp->rowid, 'bankimport', 1);
+				if ($can_write) {
+					print ' <a class="editfielda" href="'.$_SERVER["PHP_SELF"].'?mainmenu=accountancy&action=edittags&lineid='.((int) $imp->rowid).'&token='.newToken().$param.'" title="'.dol_escape_htmltag($langs->trans("Edit")).'">'.img_picto($langs->trans("Edit"), 'edit').'</a>';
+				}
+			}
+		}
+		print '</td>';
 	}
 	if (!empty($arrayfields['bi.fk_bank_record_statement']['checked'])) {
 		print '<td class="center nowrap">';
